@@ -34,118 +34,8 @@ import { MiniGamesSection } from "@/components/MiniGamesSection";
 import { OrderCheckoutModal } from "@/components/OrderCheckoutModal";
 import { ProductArtwork } from "@/components/ProductArtwork";
 import { sound } from "@/lib/sound";
+import { loadDemoStore, saveDemoStore } from "@/lib/demo-store";
 import type { CartItem, OrderRecord, Product, View } from "@/types/store";
-
-const products: Product[] = [
-  {
-    id: 1,
-    title: "Mobile Legends Diamonds",
-    shortName: "MLBB",
-    type: "86 Diamonds · เติมเข้า UID ทันที",
-    category: "เติมเกม",
-    price: 49,
-    oldPrice: 59,
-    tone: "mint",
-    icon: "✦",
-    badge: "ขายดีอันดับ 1",
-    sold: "1.2k+",
-    rating: "4.9",
-    deliverySpeed: "เข้าไอดี ~15 วิ",
-    description: "แพ็กเพชรยอดนิยมสำหรับสายไต่แรงก์ ใช้แค่ User ID และ Zone ID ไม่ต้องให้รหัสผ่าน ปลอดภัย 100%",
-    highlights: ["เติมตรงเข้าเซิร์ฟเวอร์อัตโนมัติ", "ไม่ต้องใช้รหัสผ่านเกม", "รองรับทุกไอดีโซนไทยและโกลบอล"],
-    requiresUid: true,
-    uidLabel: "User ID",
-    serverLabel: "Zone ID (4 หลัก)",
-  },
-  {
-    id: 2,
-    title: "Riot Points (Valorant / LoL)",
-    shortName: "RIOT",
-    type: "575 RP · โค้ด Global",
-    category: "บัตรเติมเงิน",
-    price: 189,
-    tone: "coral",
-    icon: "◈",
-    badge: "ยอดนิยม",
-    sold: "860+",
-    rating: "4.9",
-    deliverySpeed: "รับโค้ดทันที",
-    description: "บัตรเติมเงิน Riot Pin แท้ ใช้แลก VP ใน Valorant หรือ RP ใน League of Legends ได้ทันทีหลังชำระเงิน",
-    highlights: ["โค้ดแท้จากตัวแทนจำหน่ายโดยตรง", "รับรหัสหน้าเว็บทันทีไม่ต้องรอแอดมิน", "เก็บประวัติโค้ดไว้ดูย้อนหลังได้"],
-    requiresUid: false,
-  },
-  {
-    id: 3,
-    title: "Free Fire Diamonds",
-    shortName: "FF",
-    type: "100 Diamonds · เข้าไว",
-    category: "เติมเกม",
-    price: 35,
-    oldPrice: 39,
-    tone: "amber",
-    icon: "◆",
-    badge: "ลดราคา",
-    sold: "740+",
-    rating: "4.8",
-    deliverySpeed: "เข้าไอดี ~20 วิ",
-    description: "เติมเพชร Free Fire ราคาประหยัด ใช้เพียงเลข UID ผู้เล่น กดสั่งแล้วรอรับเพชรในเกมได้เลย",
-    highlights: ["ใช้แค่เลข UID ไม่ต้องล็อกอิน", "คิดเรทราคาคุ้มกว่าเติมในเกม", "รับประกันเพชรเข้าครบทุกเม็ด"],
-    requiresUid: true,
-    uidLabel: "Player UID",
-  },
-  {
-    id: 4,
-    title: "Steam Wallet Code",
-    shortName: "STEAM",
-    type: "฿100 · โซนไทย (THB)",
-    category: "บัตรเติมเงิน",
-    price: 100,
-    tone: "blue",
-    icon: "S",
-    badge: "พร้อมส่ง",
-    sold: "520+",
-    rating: "5.0",
-    deliverySpeed: "รับโค้ดทันที",
-    description: "รหัสเติมเงิน Steam Wallet โซนประเทศไทย (THB) เติมเต็มจำนวน 100 บาท ไม่หักค่าธรรมเนียมเพิ่ม",
-    highlights: ["รับโค้ดทันทีหลังกดสั่งซื้อ", "ใช้ซื้อเกมและไอเทมในตลาดชุมชนได้", "มีทีมงานช่วยเช็กหากโค้ดมีปัญหา"],
-    requiresUid: false,
-  },
-  {
-    id: 5,
-    title: "Roblox Digital Credit",
-    shortName: "ROBUX",
-    type: "400 Robux · Gift Card",
-    category: "โค้ดดิจิทัล",
-    price: 149,
-    tone: "lavender",
-    icon: "⬡",
-    sold: "390+",
-    rating: "4.9",
-    deliverySpeed: "รับโค้ดทันที",
-    description: "บัตรของขวัญ Roblox สำหรับแลกเป็น Robux เข้าบัญชี ปลอดภัย ไม่เสี่ยงโดนแบน ใช้งานง่ายผ่านหน้า Redeem",
-    highlights: ["โค้ด Global ใช้ได้ทุกบัญชี", "แถมไอเทมโบนัสประจำเดือนจาก Roblox", "ส่งโค้ดอัตโนมัติ 24 ชั่วโมง"],
-    requiresUid: false,
-  },
-  {
-    id: 6,
-    title: "PUBG Mobile UC",
-    shortName: "PUBG",
-    type: "60 UC · Global ID",
-    category: "เติมเกม",
-    price: 39,
-    tone: "sand",
-    icon: "▣",
-    sold: "310+",
-    rating: "4.8",
-    deliverySpeed: "เข้าไอดี ~25 วิ",
-    description: "เติม UC เกม PUBG Mobile เวอร์ชัน Global ด้วย Character ID สะดวก รวดเร็ว ทันใจสายเปิดกล่อง",
-    highlights: ["รองรับเฉพาะเซิร์ฟเวอร์ Global", "ตรวจสอบชื่อตัวละครให้อัตโนมัติ", "มีทีมงานคอยดูแลตลอด 24 ชม."],
-    requiresUid: true,
-    uidLabel: "Character ID",
-  },
-];
-
-const categories = ["ทั้งหมด", "เติมเกม", "บัตรเติมเงิน", "โค้ดดิจิทัล"];
 
 const initialOrders: OrderRecord[] = [
   {
@@ -208,6 +98,12 @@ function money(value: number) {
   }).format(value);
 }
 
+function discountFor(product: Product) {
+  if (product.discountPercent && product.discountPercent > 0) return Math.round(product.discountPercent);
+  if (product.oldPrice && product.oldPrice > product.price) return Math.round((1 - product.price / product.oldPrice) * 100);
+  return 0;
+}
+
 function Brand() {
   return (
     <span className="brand-lockup">
@@ -230,6 +126,11 @@ export default function Home() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [notice, setNotice] = useState("");
+  const [catalog, setCatalog] = useState(loadDemoStore);
+  const products = catalog.products;
+  const categories = ["ทั้งหมด", ...catalog.categories];
+
+  useEffect(() => saveDemoStore(catalog), [catalog]);
 
   const [walletBalance, setWalletBalance] = useState(1250);
   const [walletHistory, setWalletHistory] = useState([
@@ -311,7 +212,7 @@ export default function Home() {
           .includes(search.toLowerCase());
         return matchesCategory && matchesSearch;
       }),
-    [category, search]
+    [category, search, products]
   );
 
   const filteredOrders = useMemo(() => {
@@ -321,12 +222,18 @@ export default function Home() {
   }, [orders, orderFilter]);
 
   const addToCart = (product: Product) => {
+    if ((product.stock ?? 0) < 1) {
+      notify(`${product.title} หมดสต็อกใน DEMO แล้ว`);
+      return;
+    }
     sound.playClick();
     setCart((prev) => {
       const existing = prev.find((c) => c.product.id === product.id);
       if (existing) {
         return prev.map((c) =>
-          c.product.id === product.id ? { ...c, quantity: c.quantity + 1 } : c
+          c.product.id === product.id
+            ? { ...c, quantity: Math.min(product.stock ?? 99, c.quantity + 1) }
+            : c
         );
       }
       return [...prev, { product, quantity: 1 }];
@@ -335,13 +242,25 @@ export default function Home() {
   };
 
   const openBuyModal = (product: Product, qty = 1) => {
+    if ((product.stock ?? 0) < 1) {
+      notify(`${product.title} หมดสต็อกใน DEMO แล้ว`);
+      return;
+    }
     sound.playClick();
     setCheckoutProduct(product);
-    setCheckoutQty(qty);
+    setCheckoutQty(Math.min(qty, product.stock ?? qty));
   };
 
   const handleOrderCreated = (newOrder: OrderRecord, paidWithWallet: boolean) => {
     setOrders((prev) => [newOrder, ...prev]);
+    setCatalog((prev) => ({
+      ...prev,
+      products: prev.products.map((product) =>
+        product.id === newOrder.productId
+          ? { ...product, stock: Math.max(0, (product.stock ?? 0) - newOrder.quantity) }
+          : product
+      ),
+    }));
     if (paidWithWallet) {
       setWalletBalance((prev) => Math.max(0, prev - newOrder.amount));
       setWalletHistory((prev) => [
@@ -399,8 +318,14 @@ export default function Home() {
     if (!playerId.trim()) return;
     const matched =
       products.find((p) => p.title.toLowerCase().includes(game.toLowerCase())) || products[0];
+    if (!matched) return;
     const priceMatch = pack.match(/฿(\d+)/);
     const priceVal = priceMatch ? Number(priceMatch[1]) : matched.price;
+    if ((matched.stock ?? 0) < 1) {
+      setGameRef("");
+      notify(`${matched.title} หมดสต็อกใน DEMO แล้ว`);
+      return;
+    }
     if (walletBalance < priceVal) {
       setGameRef("");
       notify(`ยอดเงินใน BlueArc Wallet ไม่เพียงพอ ต้องมี ${money(priceVal)} (คงเหลือ ${money(walletBalance)})`);
@@ -722,8 +647,10 @@ export default function Home() {
                       }}
                     >
                       <div className={`product-art ${product.tone}`}>
-                        <ProductArtwork productId={product.id} tone={product.tone} size="card" />
+                        <ProductArtwork productId={product.id} tone={product.tone} size="card" imageUrl={product.imageUrl} />
                         {product.badge && <span className="product-badge">{product.badge}</span>}
+                        {discountFor(product) > 0 && <span className="product-discount-chip">ลด {discountFor(product)}%</span>}
+                        {(product.stock ?? 0) < 1 && <span className="product-out-of-stock-chip">หมดสต๊อก</span>}
                         <span className="product-speed-pill">
                           <Zap size={11} /> {product.deliverySpeed}
                         </span>
@@ -748,11 +675,12 @@ export default function Home() {
                         </div>
                       </div>
                       <div className="product-action-row">
-                        <button className="buy-now-button" onClick={() => openBuyModal(product)}>
-                          สั่งซื้อเลย <ArrowRight size={14} />
+                        <button className="buy-now-button" disabled={(product.stock ?? 0) < 1} onClick={() => openBuyModal(product)}>
+                          {(product.stock ?? 0) < 1 ? "หมดสต๊อก" : <>สั่งซื้อเลย <ArrowRight size={14} /></>}
                         </button>
                         <button
                           className="add-button"
+                          disabled={(product.stock ?? 0) < 1}
                           aria-label={`เพิ่ม ${product.title} ลงตะกร้า`}
                           onClick={() => addToCart(product)}
                         >
@@ -1082,7 +1010,7 @@ export default function Home() {
           </section>
         )}
 
-        {view === "mini-games" && <MiniGamesSection onAddBonus={handleMiniGameBonus} />}
+        {view === "mini-games" && <MiniGamesSection onAddBonus={handleMiniGameBonus} settings={catalog.miniGameSettings} />}
 
         {view === "orders" && (
           <section className="inner-page">
@@ -1239,7 +1167,7 @@ export default function Home() {
                 <div className="cart-items">
                   {cart.map((item) => (
                     <div className="cart-item" key={item.product.id}>
-                      <ProductArtwork productId={item.product.id} tone={item.product.tone} size="thumb" />
+                      <ProductArtwork productId={item.product.id} tone={item.product.tone} size="thumb" imageUrl={item.product.imageUrl} />
                       <div className="cart-item-info">
                         <b>{item.product.title}</b>
                         <small>{item.product.type}</small>
@@ -1267,7 +1195,7 @@ export default function Home() {
                               setCart((prev) =>
                                 prev.map((c) =>
                                   c.product.id === item.product.id
-                                    ? { ...c, quantity: c.quantity + 1 }
+                                    ? { ...c, quantity: Math.min(c.product.stock ?? 99, c.quantity + 1) }
                                     : c
                                 )
                               )

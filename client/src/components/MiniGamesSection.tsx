@@ -13,9 +13,12 @@ import {
   Zap,
 } from "lucide-react";
 import { sound } from "@/lib/sound";
+import type { MiniGameSettings } from "@/lib/demo-store";
+import { cashOutChest, createChestBoard, pickWeightedIndex, rollCoinResult, rollRpsResult, type ChestOutcome } from "@/lib/game-odds";
 
 interface MiniGamesSectionProps {
   onAddBonus: (amount: number, reason: string) => void;
+  settings: MiniGameSettings;
 }
 
 type RpsChoice = "rock" | "paper" | "scissors";
@@ -37,13 +40,6 @@ const wheelSlices = [
   { label: "เกือบแล้ว!", reward: 0, detail: "เฉียดไปนิดเดียว ลองหมุนอีกรอบได้เลย", color: "#f3f9ff", text: "#145382" },
 ];
 
-const chestRewards = [
-  { rarity: "LEGENDARY", title: "โบนัสเครดิต +฿80", bonus: 80, color: "legendary", desc: "เปิดเจอของแรร์ระดับตำนาน!" },
-  { rarity: "EPIC", title: "กรอบโปรไฟล์ Cyber Arc", bonus: 25, color: "epic", desc: "สวยจัด! รับกรอบพิเศษพร้อม +฿25" },
-  { rarity: "RARE", title: "คูปองส่วนลด +฿15", bonus: 15, color: "rare", desc: "ได้ส่วนลดติดกระเป๋าไว้ช้อปต่อ" },
-  { rarity: "COMMON", title: "สติกเกอร์น้องบอท BlueArc", bonus: 5, color: "common", desc: "น่ารักกรุบกริบ แถมเครดิตปลอบใจ +฿5" },
-];
-
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
   return {
@@ -59,7 +55,17 @@ function slicePath(cx: number, cy: number, r: number, startAngle: number, endAng
   return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y} Z`;
 }
 
-export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
+export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps) {
+  const configuredWheelOdds = settings.wheelOdds.length === wheelSlices.length
+    ? settings.wheelOdds.map((value) => Math.max(0, Number.isFinite(value) ? value : 0))
+    : wheelSlices.map(() => 1);
+  const safeWheelOdds = configuredWheelOdds.some((value) => value > 0) ? configuredWheelOdds : wheelSlices.map(() => 1);
+  const totalWheelWeight = safeWheelOdds.reduce((sum, value) => sum + value, 0);
+  const wheelSegments = wheelSlices.map((slice, index) => {
+    const start = safeWheelOdds.slice(0, index).reduce((sum, value) => sum + value, 0) / totalWheelWeight * 360;
+    const end = start + safeWheelOdds[index] / totalWheelWeight * 360;
+    return { ...slice, start, end, mid: (start + end) / 2 };
+  });
   const [wheelAngle, setWheelAngle] = useState(0);
   const [wheelPhase, setWheelPhase] = useState<"idle" | "spinning" | "revealed">("idle");
   const [spinResult, setSpinResult] = useState<(typeof wheelSlices)[number] | null>(null);
@@ -72,7 +78,13 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
   const [coinStreak, setCoinStreak] = useState(0);
 
   const [chestPhase, setChestPhase] = useState<"idle" | "opening" | "revealed">("idle");
-  const [chestReward, setChestReward] = useState<(typeof chestRewards)[number] | null>(null);
+  const [chestBoard, setChestBoard] = useState<ChestOutcome[]>([]);
+  const [openedChests, setOpenedChests] = useState<boolean[]>(Array(9).fill(false));
+  const [chestRevealed, setChestRevealed] = useState<(ChestOutcome | null)[]>(Array(9).fill(null));
+  const [chestIndex, setChestIndex] = useState<number | null>(null);
+  const [chestPending, setChestPending] = useState(0);
+  const [chestRoundDone, setChestRoundDone] = useState(false);
+  const [chestMessage, setChestMessage] = useState("");
 
   const [rpsPhase, setRpsPhase] = useState<"idle" | "countdown" | "revealed">("idle");
   const [rpsBeat, setRpsBeat] = useState(0);
@@ -110,9 +122,11 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
 
     const sliceCount = wheelSlices.length;
     const sliceDeg = 360 / sliceCount;
-    const winningIndex = Math.floor(Math.random() * sliceCount);
-    const centerOfSlice = winningIndex * sliceDeg + sliceDeg / 2;
-    const jitter = (Math.random() - 0.5) * (sliceDeg * 0.55);
+    const winningIndex = pickWeightedIndex(safeWheelOdds);
+    const startOfSlice = wheelSegments[winningIndex].start;
+    const angleOfSlice = wheelSegments[winningIndex].end - startOfSlice;
+    const centerOfSlice = startOfSlice + angleOfSlice / 2;
+    const jitter = (Math.random() - 0.5) * Math.min(20, angleOfSlice * 0.4);
     const targetMod = (360 - ((centerOfSlice + jitter) % 360) + 360) % 360;
     const currentMod = ((wheelAngle % 360) + 360) % 360;
     const deltaToTarget = (targetMod - currentMod + 360) % 360;
@@ -164,7 +178,9 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
     setCoinPhase("flipping");
     sound.playCoinFlip();
 
-    const result: "หัว" | "ก้อย" = Math.random() < 0.5 ? "หัว" : "ก้อย";
+    const result: "หัว" | "ก้อย" = rollCoinResult(settings.coinWinPercent)
+      ? choice
+      : choice === "หัว" ? "ก้อย" : "หัว";
 
     const timer = window.setTimeout(() => {
       const isWin = result === choice;
@@ -184,10 +200,22 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
     timersRef.current.push(timer);
   };
 
-  const openChest = () => {
-    if (chestPhase === "opening") return;
+  const startChestRound = () => {
+    setChestBoard(createChestBoard(settings));
+    setOpenedChests(Array(9).fill(false));
+    setChestRevealed(Array(9).fill(null));
+    setChestIndex(null);
+    setChestPending(0);
+    setChestRoundDone(false);
+    setChestMessage("เลือกหีบใบแรกจากทั้งหมด 9 ใบ · รับเครดิตที่สะสมก่อนเปิดใบถัดไปได้");
+    setChestPhase("idle");
+    sound.playClick();
+  };
+
+  const openChest = (index: number) => {
+    if (chestPhase === "opening" || chestRoundDone || openedChests[index] || chestBoard.length !== 9) return;
     setChestPhase("opening");
-    setChestReward(null);
+    setChestIndex(index);
 
     const rumble1 = window.setTimeout(() => sound.playChestRumble(), 150);
     const rumble2 = window.setTimeout(() => sound.playChestRumble(), 450);
@@ -195,24 +223,43 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
     timersRef.current.push(rumble1, rumble2, rumble3);
 
     const revealTimer = window.setTimeout(() => {
-      const roll = Math.random();
-      const picked =
-        roll < 0.12
-          ? chestRewards[0]
-          : roll < 0.35
-            ? chestRewards[1]
-            : roll < 0.7
-              ? chestRewards[2]
-              : chestRewards[3];
-      setChestReward(picked);
+      const picked = chestBoard[index];
+      const nextOpened = openedChests.map((opened, i) => i === index ? true : opened);
+      const remaining = nextOpened.filter((opened) => !opened).length;
+      const nextTotal = cashOutChest(chestPending, picked);
+      setOpenedChests(nextOpened);
+      setChestRevealed((previous) => previous.map((outcome, i) => i === index ? picked : outcome));
       setChestPhase("revealed");
+      setChestPending(picked.kind === "salt" ? 0 : nextTotal);
       bumpRound();
-      sound.playWin();
-      if (picked.bonus > 0) {
-        onAddBonus(picked.bonus, `กล่องปริศนา (${picked.rarity})`);
+      if (picked.kind === "salt") {
+        setChestRoundDone(true);
+        setChestMessage("เจอเกลือ! เครดิตที่สะสมในรอบนี้หายทั้งหมด · Wallet จริงไม่ถูกหัก");
+        sound.playLose();
+      } else if (remaining === 0) {
+        setChestRoundDone(true);
+        if (nextTotal > 0) onAddBonus(nextTotal, "เปิดหีบครบ 9 ใบโดยไม่เจอเกลือ");
+        setChestPending(0);
+        setChestMessage(nextTotal > 0 ? `ครบ 9 ใบ! ฝากเครดิตสะสม +฿${nextTotal} เข้า Wallet DEMO แล้ว` : "เปิดครบ 9 ใบแล้ว รอบนี้ไม่มีเครดิตสะสม");
+        sound.playSuccess();
+      } else if (picked.kind === "cash") {
+        setChestMessage(`ได้เงิน +฿${picked.amount}! ยอดสะสม ฿${nextTotal} · เปิดต่อหรือฝากเครดิตตอนนี้ก็ได้`);
+        sound.playWin();
+      } else {
+        setChestMessage(`ลองใหม่อีกครั้ง · ยอดสะสมยังอยู่ที่ ฿${nextTotal}`);
+        sound.playClick();
       }
     }, 1450);
     timersRef.current.push(revealTimer);
+  };
+
+  const bankChestWinnings = () => {
+    if (chestPending <= 0 || chestRoundDone) return;
+    onAddBonus(chestPending, "ฝากเครดิตจากหีบปริศนา");
+    setChestMessage(`ฝากเครดิตสะสม +฿${chestPending} เข้า Wallet DEMO แล้ว`);
+    setChestPending(0);
+    setChestRoundDone(true);
+    sound.playSuccess();
   };
 
   const playRps = (choice: RpsChoice) => {
@@ -236,12 +283,12 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
     }, 1000);
 
     const t3 = window.setTimeout(() => {
-      const opponent = rpsChoices[Math.floor(Math.random() * rpsChoices.length)].id;
-      const won =
-        (choice === "rock" && opponent === "scissors") ||
-        (choice === "paper" && opponent === "rock") ||
-        (choice === "scissors" && opponent === "paper");
-      const draw = choice === opponent;
+      const outcome = rollRpsResult(settings);
+      const beats: Record<RpsChoice, RpsChoice> = { rock: "scissors", paper: "rock", scissors: "paper" };
+      const losesTo: Record<RpsChoice, RpsChoice> = { rock: "paper", paper: "scissors", scissors: "rock" };
+      const opponent = outcome === "draw" ? choice : outcome === "win" ? beats[choice] : losesTo[choice];
+      const won = outcome === "win";
+      const draw = outcome === "draw";
 
       setRpsComputerChoice(opponent);
       setRpsVerdict(draw ? "draw" : won ? "win" : "lose");
@@ -340,10 +387,8 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
                 }}
               >
                 <svg viewBox="0 0 200 200" className="wheel-svg">
-                  {wheelSlices.map((slice, i) => {
-                    const start = i * 45;
-                    const end = start + 45;
-                    const mid = start + 22.5;
+                  {wheelSegments.map((slice) => {
+                    const { start, end, mid } = slice;
                     const labelPos = polarToCartesian(100, 100, 64, mid);
                     return (
                       <g key={slice.label}>
@@ -516,115 +561,54 @@ export function MiniGamesSection({ onAddBonus }: MiniGamesSectionProps) {
 
         <article className="minigame-card chest-card">
           <div className="minigame-card-top">
-            <span className="mini-kicker">03 · MYSTERY CHEST</span>
-            <span className="mini-tag epic">สุ่มระดับ Legendary</span>
+            <span className="mini-kicker">03 · 9-CHEST RISK RUN</span>
+            <span className="mini-tag epic">เงิน {settings.chestCashPercent}% · เกลือ {settings.chestSaltPercent}%</span>
           </div>
 
-          <div className={`chest-stage ${chestPhase}`}>
-            {chestPhase === "revealed" && <div className="chest-light-rays" />}
+          <div className="chest-score-bar">
+            <span>เครดิตสะสมรอบนี้ <b>฿{chestPending}</b></span>
+            <span>เปิดแล้ว {openedChests.filter(Boolean).length}/9</span>
+          </div>
+          <p className="chest-rules-copy">เปิดได้ทีละใบ · ได้เงินแล้วเลือกฝากหรือเปิดต่อ · เจอเกลือเครดิตสะสมรอบนี้หายทั้งหมด (ไม่หัก Wallet)</p>
 
-            <motion.div
-              className="chest-box-wrap"
-              animate={
-                chestPhase === "opening"
-                  ? {
-                      rotate: [-4, 4, -5, 5, -3, 3, 0],
-                      scale: [1, 1.06, 1.02, 1.08, 1.04],
-                      y: [0, -4, 0, -6, 0],
-                    }
-                  : chestPhase === "revealed"
-                    ? { scale: [0.92, 1.08, 1], y: [0, -8, 0] }
-                    : { y: [0, -4, 0] }
-              }
-              transition={
-                chestPhase === "opening"
-                  ? { repeat: Infinity, duration: 0.28 }
-                  : chestPhase === "idle"
-                    ? { repeat: Infinity, duration: 2.8, ease: "easeInOut" }
-                    : { duration: 0.45 }
-              }
-            >
-              <svg viewBox="0 0 120 110" className="chest-svg" aria-hidden="true">
-                <defs>
-                  <linearGradient id="chest-body-grad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#7c5ce6" />
-                    <stop offset="100%" stopColor="#43289c" />
-                  </linearGradient>
-                  <linearGradient id="chest-gold" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#fde68a" />
-                    <stop offset="100%" stopColor="#d97706" />
-                  </linearGradient>
-                </defs>
-                <motion.g
-                  animate={chestPhase === "revealed" ? { y: -14, rotate: -14 } : { y: 0, rotate: 0 }}
-                  style={{ originX: "20px", originY: "46px" }}
-                  transition={{ type: "spring", stiffness: 260, damping: 14 }}
+          <div className="chest-grid" role="group" aria-label="เลือกหีบปริศนา 9 ใบ">
+            {Array.from({ length: 9 }).map((_, index) => {
+              const opened = openedChests[index];
+              const active = chestPhase === "opening" && chestIndex === index;
+              const outcome = chestRevealed[index];
+              return (
+                <motion.button
+                  key={index}
+                  type="button"
+                  className={`chest-choice ${opened ? "opened" : ""} ${active ? "opening" : ""} ${outcome ? `outcome-${outcome.kind}` : ""}`}
+                  disabled={chestBoard.length !== 9 || opened || chestRoundDone || chestPhase === "opening"}
+                  onClick={() => openChest(index)}
+                  whileTap={{ scale: 0.92 }}
+                  animate={active ? { rotate: [-3, 3, -2, 2, 0], y: [0, -3, 0, -2, 0] } : { rotate: 0, y: 0 }}
+                  transition={active ? { duration: 0.42, repeat: 2 } : { duration: 0.2 }}
+                  aria-label={outcome ? `หีบ ${index + 1}: ${outcome.kind === "cash" ? `ได้เงิน ${outcome.amount} บาท` : outcome.kind === "salt" ? "เกลือ" : "ลองใหม่"}` : `เปิดหีบใบที่ ${index + 1}`}
                 >
-                  <path d="M18 46 C18 26 34 20 60 20 C86 20 102 26 102 46 Z" fill="url(#chest-body-grad)" stroke="#fff" strokeWidth="2.5" />
-                  <rect x="34" y="21" width="10" height="25" fill="url(#chest-gold)" />
-                  <rect x="76" y="21" width="10" height="25" fill="url(#chest-gold)" />
-                </motion.g>
-                {chestPhase === "opening" && (
-                  <rect x="20" y="43" width="80" height="6" rx="3" fill="#fef08a" opacity="0.9" />
-                )}
-                <rect x="18" y="46" width="84" height="44" rx="10" fill="url(#chest-body-grad)" stroke="#fff" strokeWidth="2.5" />
-                <rect x="34" y="46" width="10" height="44" fill="url(#chest-gold)" />
-                <rect x="76" y="46" width="10" height="44" fill="url(#chest-gold)" />
-                <rect x="52" y="41" width="16" height="18" rx="4" fill="url(#chest-gold)" stroke="#fff" strokeWidth="1.5" />
-                <circle cx="60" cy="50" r="2.6" fill="#43289c" />
-              </svg>
-
-              {chestPhase === "revealed" && (
-                <div className="chest-particles">
-                  {Array.from({ length: 8 }).map((_, i) => (
-                    <motion.span
-                      key={i}
-                      className="chest-particle"
-                      initial={{ x: 0, y: 0, opacity: 1, scale: 0.4 }}
-                      animate={{
-                        x: Math.cos((i * Math.PI) / 4) * 58,
-                        y: Math.sin((i * Math.PI) / 4) * 48 - 10,
-                        opacity: 0,
-                        scale: 1.2,
-                      }}
-                      transition={{ duration: 0.75, ease: "easeOut" }}
-                    >
-                      ✦
-                    </motion.span>
-                  ))}
-                </div>
-              )}
-            </motion.div>
+                  <span className="chest-choice-number">{index + 1}</span>
+                  {outcome ? (
+                    <span className="chest-choice-result">{outcome.kind === "cash" ? `฿${outcome.amount}` : outcome.kind === "salt" ? "เกลือ" : "ลองใหม่"}</span>
+                  ) : <Gift size={25} />}
+                </motion.button>
+              );
+            })}
           </div>
 
-          <h2>กล่องสมบัติปริศนา</h2>
-          <p>{chestPhase === "opening" ? "แสงกำลังพุ่งออกมาแล้ว... เตรียมรับของ!" : "เปิดกล่องลุ้นของแรร์และเครดิตโบนัสสูงสุด +฿80"}</p>
-
-          <button
-            className="game-play-button game-play-chest"
-            disabled={chestPhase === "opening"}
-            onClick={openChest}
-          >
-            <Gift size={16} />
-            {chestPhase === "opening" ? "กำลังงัดกล่อง..." : "เปิดกล่องปริศนา"}
-          </button>
-
-          <AnimatePresence>
-            {chestReward && (
-              <motion.div
-                className={`chest-reward-card tier-${chestReward.color}`}
-                initial={{ opacity: 0, scale: 0.88, y: 8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-              >
-                <span className="tier-badge">{chestReward.rarity}</span>
-                <div>
-                  <b>{chestReward.title}</b>
-                  <small>{chestReward.desc}</small>
-                </div>
-              </motion.div>
+          <p className="chest-live-message" aria-live="polite">{chestMessage || "เริ่มเกมแล้วเลือกหีบ 1 จาก 9 ใบ"}</p>
+          <div className="chest-game-actions">
+            {chestBoard.length === 0 || chestRoundDone ? (
+              <button className="game-play-button game-play-chest" onClick={startChestRound}>
+                <Gift size={16} /> {chestRoundDone ? "เริ่มรอบใหม่" : "เริ่มเกมหีบ 9 ใบ"}
+              </button>
+            ) : (
+              <button className="game-play-button game-play-chest" onClick={bankChestWinnings} disabled={chestPending <= 0 || chestRoundDone || chestPhase === "opening"}>
+                <BadgeCheck size={16} /> ฝากเครดิตที่สะสม ฿{chestPending}
+              </button>
             )}
-          </AnimatePresence>
+          </div>
         </article>
 
         <article className="minigame-card rps-card">

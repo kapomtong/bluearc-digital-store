@@ -10,6 +10,9 @@ export interface Product {
   category: string;
   price: number;
   oldPrice?: number;
+  stock?: number;
+  discountPercent?: number;
+  imageUrl?: string;
   tone: ProductTone;
   icon: string;
   badge?: string;

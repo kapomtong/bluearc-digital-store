@@ -1,36 +1,38 @@
-# BlueArc Digital Store — Product Requirements
+# BlueArc Digital Store — ข้อกำหนดผลิตภัณฑ์
 
-## User request
-Build a Thai, mobile-friendly single-store digital-commerce prototype inspired by the feature patterns of Rexzy, with original BlueArc branding and a dark-navy, white, and light-blue theme. Include a storefront, wallet/top-up concepts (including TrueMoney Gift/Ang Pao), game top-up, mini-games, and a viewable Admin area. The owner will provide provider APIs later. The owner explicitly chose Supabase for the application database, asked to restore their existing Supabase project, and asked for a new GitHub repository with the website uploaded.
+## เป้าหมายและขอบเขตปัจจุบัน
+BlueArc เป็นร้านค้าดิจิทัลภาษาไทยสำหรับขายแพ็กเกม บัตรเติมเงิน และโค้ดดิจิทัล ใช้แบรนด์ของตนเองในธีมน้ำเงินเข้ม ขาว และฟ้าอ่อน มีหน้าร้านที่ใช้บนมือถือได้ หน้า Admin ที่เปิดดูได้ และมินิเกมเพื่อสาธิตแนวทางการทำงาน
 
-## Current milestone and safety boundary
-- This deliverable is a clickable DEMO, not production commerce.
-- All wallet balances, product prices, order rows, dashboard metrics, top-up requests, game top-ups, game outcomes, and integrations shown in the UI are sample data.
-- No charge, payment, TrueMoney redemption, provider request, or real wallet credit is performed.
-- Demo top-ups and top-up requests stay pending/mock and must never appear successful at a real provider.
-- The demo Admin route is intentionally viewable and is not authenticated. It must not imply that it secures a real admin system.
-- Do not invent provider endpoints, credentials, API response formats, fees, signatures, or production odds.
-- The requested Supabase project is the existing owner project `uoqlgwdkuqfkkgaqfqqy`; it was inactive and restoration was authorized. Do not write schema until it reports `ACTIVE_HEALTHY`.
-- Keep the existing Manus-managed Git remote intact; the user requested a separate new private GitHub repository by default and an upload there.
+เวอร์ชันนี้เป็น **DEMO เท่านั้น** ไม่ใช่ระบบขายของหรือระบบหลังบ้านสำหรับใช้งานจริง ไม่มีการเรียกเก็บเงินจริง ไม่มีการเชื่อม API ผู้ให้บริการ และไม่มีข้อมูลสำคัญของลูกค้า
 
-## Storefront and interactive views
-- Home page has branded navigation, announcement/demo notice, promotional hero, searchable/filterable digital product cards, product/category details, and visible controls for wallet, game top-up, mini-games, order history, and Admin.
-- Wallet page/modal shows a sample balance, ledger-like history, and a TrueMoney Gift flow labelled DEMO; no interaction changes the actual displayed balance.
-- Game top-up view collects game/player/server/denomination in demo-only form and displays a mock pending reference; no provider is called.
-- Mini-games show sample rules, visible mock odds/eligibility notes, and a playful non-cash demonstration. No real wallet is debited and rewards have no monetary value.
-- Order history displays sample statuses and details.
-- Mobile layouts must remain usable at phone widths.
+## หน้าร้านและการสั่งซื้อ
+- หน้าร้านแสดงรายการสินค้า หมวดหมู่ ภาพประกอบ ราคา สต๊อก ป้ายโปรโมชัน และเปอร์เซ็นต์ส่วนลด
+- การจัดการสินค้าใน Admin เปลี่ยนข้อมูลที่หน้าร้านเห็นได้ โดยส่วนลดคำนวณจากราคาปกติและแสดงราคาเดิม/ราคาหลังลด
+- ลูกค้าเลือกซื้อโดยตรงหรือใส่ตะกร้าได้ สต๊อก DEMO จำกัดจำนวนสั่งซื้อและลดลงเมื่อสร้างออเดอร์ตัวอย่าง
+- หน้าต่าง checkout ต้องอยู่ภายในความสูงของ viewport ทั้งจอมือถือและเดสก์ท็อป โดยเลื่อนเนื้อหาภายใน dialog ได้
+- การชำระเงิน การเติมเกม ประวัติออเดอร์ ยอด Wallet และรหัสตัวอย่างเป็นข้อมูลจำลอง ไม่ได้ยืนยันการชำระเงินจริงหรือส่งคำสั่งถึงผู้ให้บริการ
 
-## Admin
-- `/admin` provides a clickable dashboard with sample KPIs, orders, top-up queue, products/inventory, mini-games, member list, integrations, content/settings, and audit history.
-- Admin navigation changes visible sections. Financial and integration controls stay demo-only; real auth, server-side RBAC, audit logging, and secret storage are future work.
+## มินิเกม
+- วงล้อ เหรียญ เป่ายิ้งฉุบ และหีบ ใช้โอกาสที่ตั้งค่าได้ในหน้า Admin สำหรับการสาธิตเท่านั้น การสุ่มและการแสดงผลอยู่ฝั่ง browser ไม่ใช่ระบบสุ่มที่ปลอดภัยหรือผลรางวัลจริง
+- หีบมี 9 ใบ เปิดได้ทีละใบ แต่ละใบสุ่มได้เครดิต เงินจำลอง, เกลือ หรือ “ลองใหม่” จากสัดส่วนที่ตั้งไว้
+- เครดิตจากช่องเงินสะสมในรอบนั้น ผู้เล่นเลือกฝากเข้ากระเป๋า Wallet DEMO แล้วจบเกม หรือเปิดใบต่อเพื่อสะสมเพิ่มได้ ผล “ลองใหม่” ไม่เปลี่ยนยอดสะสม
+- หากพบเกลือ ยอดสะสมของรอบนั้นกลายเป็นศูนย์และรอบจบ โดยไม่หัก Wallet จริงหรือยอดตัวอย่างที่ฝากไปก่อนแล้ว เมื่อเปิดครบ 9 ใบโดยไม่เจอเกลือ ระบบฝากยอดรอบนั้นเข้า Wallet DEMO อัตโนมัติ
+- มินิเกมที่ให้โบนัสจะเพิ่มเฉพาะ Wallet DEMO ในหน้าร้าน ไม่มีมูลค่าเงินจริง
 
-## Supabase and provider integration
-- Supabase is the intended application data store; do not silently substitute the template's managed MySQL for BlueArc business data.
-- Keep the Supabase service-role key server-only; use RLS and least privilege before any persistent customer data.
-- Do not connect TrueMoney Gift or game-provider APIs until the owner supplies their documentation and credentials. Provide a guide explaining which adapter points will be filled later.
+## Admin และข้อมูลสินค้า
+- `/admin` เป็นหน้าสาธิตที่เปิดได้โดยไม่มี authentication ห้ามสื่อว่าเป็นระบบหลังบ้านที่ปลอดภัย
+- ผู้ดูแล DEMO เพิ่ม/แก้ไข/ลบสินค้าและหมวดหมู่ เปลี่ยนสต๊อก ภาพ ราคา รายละเอียด และเปอร์เซ็นต์ส่วนลดได้
+- ผู้ดูแลตั้งโอกาสแต่ละช่องของวงล้อ, โอกาสทายเหรียญถูก, ผลเงิน/เกลือ/ลองใหม่และช่วงรางวัลต่อหีบ, รวมถึงโอกาสชนะ/เสมอ/แพ้ของเป่ายิ้งฉุบได้ แต่ละชุดความน่าจะเป็นที่แบ่งหลายผลลัพธ์ต้องรวม 100% ก่อนบันทึก
+- แค็ตตาล็อก หมวดหมู่ และ odds ถูกเก็บใน `localStorage` ของ browser ปัจจุบันเท่านั้น ไม่ sync ข้ามเครื่อง ไม่ sync กับ Supabase และอาจถูกลบได้เมื่อเคลียร์ข้อมูลเบราว์เซอร์
+- Dashboard, ออเดอร์เก่า, สมาชิก, คำขอเติมเงิน และประวัติ Admin บางส่วนเป็นข้อมูลตัวอย่างคงที่
 
-## Delivery
-- Run the WebDev preview and verify build/type checks and HTTP readiness.
-- Create a new private GitHub repository (default for privacy), preserve the current Manus `origin`, and push the finished project to a separate remote.
-- Do not publish/deploy the site publicly unless the owner separately asks.
+## ฐานข้อมูลและการเชื่อมต่อ
+- Supabase เป็นฐานข้อมูลที่ตั้งใจใช้ในระบบจริง มี schema/migrations แยกสำหรับ BlueArc แต่หน้าเว็บ DEMO รอบนี้ยังไม่มี runtime CRUD หรือ authentication ที่เชื่อม Supabase
+- ห้ามส่ง Supabase service-role key ไปฝั่ง browser และต้องวาง RLS, authentication, server-side authorization, transaction ledger และ audit logging ก่อนจัดเก็บข้อมูลจริง
+- ห้ามเดา endpoint, credentials, response, fee, signature หรือข้อกำหนดของ TrueMoney Gift/อั่งเปาและผู้ให้บริการเติมเกม เจ้าของร้านจะให้เอกสารและ API ภายหลัง
+
+## ข้อกำหนดส่งมอบ
+- คงธีมและ interaction เดิมของ BlueArc พร้อม responsive layout
+- ตรวจ typecheck, unit tests และ static build ที่เกี่ยวข้อง
+- เตรียมโค้ดให้รองรับ Vercel แต่ **ห้าม deploy หรือ publish** เพราะเจ้าของร้านจะดำเนินการเอง
+- เก็บ remote Manus เดิมและอัปเดต repository GitHub ที่ผู้ใช้เลือก โดยไม่ rewrite หรือ force-push ประวัติ

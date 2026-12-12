@@ -4,9 +4,10 @@ interface ProductArtworkProps {
   productId: number;
   tone: ProductTone;
   size?: "card" | "detail" | "thumb";
+  imageUrl?: string;
 }
 
-export function ProductArtwork({ productId, tone, size = "card" }: ProductArtworkProps) {
+export function ProductArtwork({ productId, tone, size = "card", imageUrl }: ProductArtworkProps) {
   const renderIllustration = () => {
     switch (productId) {
       case 1:
@@ -114,7 +115,9 @@ export function ProductArtwork({ productId, tone, size = "card" }: ProductArtwor
     <div className={`artwork-frame artwork-${size} ${tone}`}>
       <span className="artwork-ring ring-a" />
       <span className="artwork-ring ring-b" />
-      <div className="artwork-inner">{renderIllustration()}</div>
+      <div className="artwork-inner">
+        {imageUrl ? <img className="artwork-custom-image" src={imageUrl} alt="" /> : renderIllustration()}
+      </div>
     </div>
   );
 }

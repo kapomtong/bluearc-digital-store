@@ -1,29 +1,36 @@
-# BlueArc Digital Store — Architecture & Design
+# BlueArc Digital Store — สถาปัตยกรรมและแนวทางออกแบบ
 
-## Product and architecture
-BlueArc is a single-store Thai digital goods storefront prototype, not a multi-tenant store builder and not a visual copy of Rexzy. It uses the initialized React 19 + Vite client and Express/tRPC server template. The current milestone is a front-end demonstration with local component state and clearly labelled demo data. No wallet, purchase, game top-up, or mini-game action creates a real transaction.
+## ผลิตภัณฑ์และระบบ
+BlueArc เป็นร้านค้าดิจิทัลร้านเดียวสำหรับลูกค้าชาวไทย ใช้ React 19 + Vite ฝั่ง client และ Express/tRPC จาก starter template มีหน้าร้านที่ `/` และหน้า Admin ที่ `/admin` งานนี้ต่อยอด storefront/Admin เดิม ไม่มีการ clone branding หรือ artwork ของบริการอื่น
 
-The app keeps the starter's server and database resources available, but the requested application data store is the owner's active Supabase project. Its BlueArc tables live in a dedicated `bluearc` schema; existing `public` application tables remain untouched. Schema foundation and row-level security are applied, and access for API roles is revoked until an authenticated runtime is configured. The demo UI has no runtime Supabase connection and all checkout/top-up/game actions remain local only. Never expose a Supabase service-role key in browser code. TrueMoney Gift / Ang Pao and game-provider adapters remain disabled placeholders until the owner supplies official API documentation and secrets.
+หน้าเว็บทำงานเป็น **browser-local DEMO** สำหรับรายการสินค้าและหมวดหมู่ ค่า odds ของมินิเกมสี่ชนิด และการปรับแก้จากหน้า Admin ใช้ `localStorage` (`bluearc-demo-store-v1`) ผ่าน `client/src/lib/demo-store.ts`; หน้า Admin และหน้าร้านอ่าน/เขียน state รูปภาพที่อัปโหลดจะถูกย่อเป็น WebP data URL ก่อนเก็บใน browser ผู้ใช้อุปกรณ์อื่นจะไม่เห็นข้อมูลชุดเดียวกัน
 
-Core paths: `client/src/App.tsx` defines `/` and `/admin`; `client/src/pages/Home.tsx` contains storefront flows; `client/src/pages/Admin.tsx` contains the clickable demonstration back office; `client/src/index.css` owns the shared visual system; `public/manus-routes.json` records application routes; `supabase/migrations/` holds additive PostgreSQL schema changes once the destination project is confirmed and active.
+ไฟล์หลัก:
+- `client/src/pages/Home.tsx`: storefront, cart, stock check, checkout flow, sample wallet และการอ่าน local demo catalog/settings
+- `client/src/pages/Admin.tsx`: dashboard DEMO พร้อม section จัดการสินค้าและ odds
+- `client/src/components/admin/ProductManager.tsx`: เพิ่ม/แก้ไข/ลบสินค้าและหมวดหมู่ กำหนดราคา ส่วนลด stock และภาพ
+- `client/src/components/admin/MiniGameSettingsPanel.tsx`: ตั้งโอกาสและช่วงเครดิตรางวัลของมินิเกม ตรวจผลรวมเปอร์เซ็นต์ก่อนบันทึก
+- `client/src/components/MiniGamesSection.tsx`: UI/animation ของวงล้อ เหรียญ หีบ 9 ใบ และเป่ายิ้งฉุบ
+- `client/src/lib/game-odds.ts`: การสุ่มแบบ weighted และ state rule สำหรับผลหีบ พร้อม tests ใน `game-odds.test.ts`
+- `client/src/components/OrderCheckoutModal.tsx`: checkout และการจัดส่ง DEMO; จำกัดความสูง dialog ตาม viewport และเลื่อนเนื้อหาภายใน
+- `client/src/index.css`: visual system และ responsive styles สำหรับ storefront, Admin, checkout และมินิเกม
+- `public/manus-routes.json`: manifest ของ route
 
-## Design direction
-- **Design movement:** Contemporary digital-commerce editorial with a restrained gaming-tech accent.
-- **Core principles:** Trust before spectacle; compact and scannable product information; clear separation between sample and live states; mobile-first actions.
-- **Color philosophy:** Midnight navy anchors trust and focus, white keeps commerce readable, pale ice-blue and cyan indicate interactivity without implying a live payment state.
-- **Layout paradigm:** Wide storefront with a high-contrast hero, side-by-side promotional rail on desktop, and stacked cards on mobile; admin uses a persistent dark navigation rail and a spacious operations canvas.
-- **Signature elements:** A crisp electric-blue capsule around DEMO labels; thin cyan linework around key cards; a BlueArc “BA” orbit mark made from simple geometric forms.
-- **Interaction philosophy:** Every meaningful button changes the visible state (filter, tab, dialog, demo confirmation, or route); money-related demo actions clearly state that no provider is contacted and no wallet balance changes.
-- **Animation:** Short 160–240 ms ease-out transitions for hover/focus and dialog entry; no looping motion that distracts from prices or status.
-- **Typography system:** System sans-serif stack for Thai legibility; heavy compact headings, medium labels, high-contrast body copy, and monospaced styling only for demo references/IDs.
-- **Brand essence:** A friendly, transparent home for digital game goods and top-ups; personality: clear, quick, dependable.
-- **Brand voice:** Headlines are energetic but restrained; actions use concrete verbs. Examples: “เกมโปรด เติมได้ในไม่กี่คลิก” and “ดูรายการตัวอย่างก่อนเชื่อม API จริง”.
-- **Wordmark & logo:** Original “BlueArc” wordmark beside a compact BA orbit symbol; no borrowed Rexzy marks or artwork.
-- **Signature brand color:** Arc cyan `#33C9FF`, paired with midnight navy `#091529` and ice blue `#EAF6FF`.
+## ฐานข้อมูลและความปลอดภัย
+Supabase เป็นฐานข้อมูลเป้าหมายของระบบจริงและมี schema/migrations แยกสำหรับ BlueArc อยู่ใน `supabase/migrations/` แต่ **โค้ดหน้าเว็บใน milestone นี้ยังไม่มี runtime CRUD/auth ที่เชื่อม Supabase**; ห้ามอ้างว่าการแก้ Admin ถูกบันทึกลงฐานข้อมูล การจัดการสินค้าและ odds อยู่ใน browser-localStorage เท่านั้น
 
-## Data and integration principles
-- Currency amounts are displayed as fixed demo values; demo inputs never modify persisted balances.
-- Future wallet changes must use an append-only ledger and server-side idempotent transactions.
-- Future game-top-up and TrueMoney Gift adapters must be server-only; never invent provider endpoints, callback signatures, or fees.
-- Admin interactions in this prototype are visual demonstrations only; the `/admin` page is not authentication or authorization.
-- Use additive Supabase migrations and explicit row-level security before any customer or financial data is persisted.
+โปรเจกต์ Supabase ยังต้องมี authentication, server-side authorization, RLS ที่ตรวจสิทธิ์จริง, secret management, transaction/ledger และ audit log ก่อนใช้งาน customer, wallet หรือ order data ห้ามเปิดเผย service-role key ใน bundle ของ browser. TrueMoney Gift/อั่งเปา และผู้ให้บริการเติมเกมยังเป็น integration placeholders จนกว่าเจ้าของจะส่งเอกสารและ credentials ที่ถูกต้อง
+
+ออเดอร์, wallet, ประวัติ, dashboard และโบนัสเป็นข้อมูล DEMO ไม่มีการรับ/ส่งเงินจริงหรือส่งคำสั่งไป provider. ห้ามเดา endpoint, credentials, fee, callback signature หรือ payload.
+
+## แนวทางออกแบบ
+- **แนวทาง:** Digital-commerce editorial ที่แทรกความสนุกแบบ gaming-tech อย่างพอดี
+- **หลักการ:** ความชัดเจนก่อนลูกเล่น; ข้อมูลสินค้าอ่านเร็ว; DEMO ต้องแยกจากสถานะจริง; ปุ่มสำคัญกดง่ายบนมือถือ
+- **สี:** Midnight navy สื่อความน่าเชื่อถือ; ขาวช่วยให้อ่านราคา; ice-blue/cyan สื่อการโต้ตอบโดยไม่บอกว่าชำระเงินจริง
+- **เลย์เอาต์:** หน้าร้านมี hero และแถบสินค้าแบบ responsive; Admin ใช้ navigation rail และ canvas ที่แยกแต่ละส่วน; มือถือเรียงลำดับเนื้อหาเป็นแนวตั้ง
+- **องค์ประกอบเด่น:** capsule DEMO สีน้ำเงิน, เส้น cyan บางรอบ panel และตรา BA แบบวงโคจร
+- **ปฏิสัมพันธ์/แอนิเมชัน:** ปุ่มต้องมีผลทางสายตาและ feedback ชัด ใช้ transition สั้น; อนิเมชันเกมสร้างความลุ้นแต่ไม่เปลี่ยนข้อมูลเงินจริง และควรเคารพ reduced-motion
+- **Typography:** system sans-serif สำหรับภาษาไทย หัวข้อหนา label อ่านง่าย ใช้ monospace เฉพาะรหัสตัวอย่าง
+- **เสียงแบรนด์:** เป็นมิตร โปร่งใส กระชับ และไม่ยืนยันการจ่ายเงินจริง; ตัวอย่าง “เกมโปรด เติมได้ในไม่กี่คลิก” และ “ข้อมูลนี้บันทึกไว้ใน DEMO บนเบราว์เซอร์นี้”
+- **แก่นแบรนด์:** ร้านดิจิทัลที่สั่งง่ายและบอกขอบเขตชัด; บุคลิกชัดเจน รวดเร็ว ไว้ใจได้
+- **สีเอกลักษณ์:** Arc cyan `#33C9FF` คู่กับ midnight navy `#091529` และ ice blue `#EAF6FF`

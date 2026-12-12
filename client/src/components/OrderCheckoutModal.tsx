@@ -72,11 +72,12 @@ export function OrderCheckoutModal({
   const [orderId, setOrderId] = useState("");
   const [generatedCode, setGeneratedCode] = useState("");
   const [copied, setCopied] = useState(false);
+  const [stockError, setStockError] = useState("");
 
   useEffect(() => {
     if (product) {
       setStage("details");
-      setQuantity(initialQuantity);
+      setQuantity(Math.min(initialQuantity, product.stock ?? initialQuantity, 10));
       setUid("");
       setServer("");
       setPaymentMethod(walletBalance >= product.price * initialQuantity ? "wallet" : "promptpay");
@@ -84,6 +85,7 @@ export function OrderCheckoutModal({
       setOrderId("");
       setGeneratedCode("");
       setCopied(false);
+      setStockError("");
     }
   // Keep delivery confirmation visible after payment updates the wallet balance.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -161,9 +163,15 @@ export function OrderCheckoutModal({
   const totalPrice = product.price * quantity;
   const savedAmount = product.oldPrice ? (product.oldPrice - product.price) * quantity : 0;
   const canPayWallet = walletBalance >= totalPrice;
+  const maxQuantity = Math.max(1, Math.min(10, product.stock ?? 10));
+  const canBuyStock = product.stock === undefined || quantity <= product.stock;
 
   const handleConfirmOrder = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canBuyStock) {
+      setStockError(`จำนวนที่เลือกเกินสต๊อกคงเหลือ ${product.stock} ชิ้น`);
+      return;
+    }
     if (paymentMethod === "wallet" && !canPayWallet) return;
     const newId = `BA-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
     setOrderId(newId);
@@ -217,7 +225,7 @@ export function OrderCheckoutModal({
             <form className="checkout-body" onSubmit={handleConfirmOrder}>
               <div className="checkout-product-col">
                 <div className="checkout-artwork-wrap">
-                  <ProductArtwork productId={product.id} tone={product.tone} size="detail" />
+                  <ProductArtwork productId={product.id} tone={product.tone} size="detail" imageUrl={product.imageUrl} />
                   {product.badge && <span className="checkout-badge">{product.badge}</span>}
                 </div>
 
@@ -247,7 +255,7 @@ export function OrderCheckoutModal({
               <div className="checkout-form-col">
                 <div className="checkout-price-card">
                   <div>
-                    <small>ราคาต่อชิ้น</small>
+                    <small>ราคาต่อชิ้น · {product.stock === undefined ? "พร้อมจำหน่าย" : `คงเหลือ ${product.stock} ชิ้น`}</small>
                     <div className="checkout-price-line">
                       <strong>{formatBaht(product.price)}</strong>
                       {product.oldPrice && <del>{formatBaht(product.oldPrice)}</del>}
@@ -259,6 +267,7 @@ export function OrderCheckoutModal({
                       onClick={() => {
                         sound.playClick();
                         setQuantity((q) => Math.max(1, q - 1));
+                        setStockError("");
                       }}
                       aria-label="ลดจำนวน"
                     >
@@ -269,7 +278,8 @@ export function OrderCheckoutModal({
                       type="button"
                       onClick={() => {
                         sound.playClick();
-                        setQuantity((q) => Math.min(10, q + 1));
+                        setQuantity((q) => Math.min(maxQuantity, q + 1));
+                        setStockError("");
                       }}
                       aria-label="เพิ่มจำนวน"
                     >
@@ -380,7 +390,8 @@ export function OrderCheckoutModal({
                   <strong>{formatBaht(totalPrice)}</strong>
                 </div>
 
-                <button type="submit" className="primary-button checkout-submit-btn">
+                  {stockError && <p className="checkout-stock-error" role="alert">{stockError}</p>}
+                  <button type="submit" className="primary-button checkout-submit-btn" disabled={!canBuyStock || (paymentMethod === "wallet" && !canPayWallet)}>
                   ยืนยันสั่งซื้อ · {formatBaht(totalPrice)} <ArrowRight size={17} />
                 </button>
                 <p className="checkout-trust-note">
@@ -403,7 +414,7 @@ export function OrderCheckoutModal({
                   transition={{ repeat: Infinity, duration: 1.4, ease: "easeInOut" }}
                 >
                   <div className="packing-thumb">
-                    <ProductArtwork productId={product.id} tone={product.tone} size="thumb" />
+                    <ProductArtwork productId={product.id} tone={product.tone} size="thumb" imageUrl={product.imageUrl} />
                   </div>
                   <span className="packing-badge-pulse">
                     <Box size={16} />
@@ -479,7 +490,7 @@ export function OrderCheckoutModal({
               </div>
 
               <div className="delivered-summary-card">
-                <ProductArtwork productId={product.id} tone={product.tone} size="thumb" />
+              <ProductArtwork productId={product.id} tone={product.tone} size="thumb" imageUrl={product.imageUrl} />
                 <div className="delivered-summary-info">
                   <b>{product.title}</b>
                   <small>
