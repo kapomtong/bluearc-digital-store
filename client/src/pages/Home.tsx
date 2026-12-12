@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import {
   ArrowDownLeft,
@@ -25,6 +25,13 @@ import {
 
 type View = "store" | "game-topup" | "wallet" | "mini-games" | "orders";
 type Product = { id: number; title: string; type: string; category: string; price: number; oldPrice?: number; tone: string; icon: string; badge?: string; sold: string };
+type RpsChoice = "rock" | "paper" | "scissors";
+
+const rpsChoices: { id: RpsChoice; label: string; icon: string }[] = [
+  { id: "rock", label: "ค้อน", icon: "✊" },
+  { id: "paper", label: "กระดาษ", icon: "✋" },
+  { id: "scissors", label: "กรรไกร", icon: "✌️" },
+];
 
 const products: Product[] = [
   { id: 1, title: "Mobile Legends Diamonds", type: "86 Diamonds · ส่งอัตโนมัติ", category: "เติมเกม", price: 49, oldPrice: 59, tone: "mint", icon: "✦", badge: "ขายดี", sold: "1.2k+" },
@@ -69,7 +76,82 @@ export default function Home() {
   const [gameRef, setGameRef] = useState("");
   const [spinResult, setSpinResult] = useState("");
   const [coinResult, setCoinResult] = useState("");
+  const [wheelPhase, setWheelPhase] = useState<"idle" | "spinning" | "revealed">("idle");
+  const [coinPhase, setCoinPhase] = useState<"idle" | "flipping" | "revealed">("idle");
+  const [coinChoice, setCoinChoice] = useState("");
+  const [chestPhase, setChestPhase] = useState<"idle" | "opening" | "revealed">("idle");
+  const [chestResult, setChestResult] = useState("");
+  const [rpsPhase, setRpsPhase] = useState<"idle" | "countdown" | "revealed">("idle");
+  const [rpsCountdown, setRpsCountdown] = useState(3);
+  const [rpsPlayerChoice, setRpsPlayerChoice] = useState<RpsChoice | "">("");
+  const [rpsComputerChoice, setRpsComputerChoice] = useState<RpsChoice | "">("");
+  const [rpsResult, setRpsResult] = useState("");
+  const [rpsVerdict, setRpsVerdict] = useState<"win" | "draw" | "lose" | "">("");
   const [orderDetail, setOrderDetail] = useState("");
+  const gameTimers = useRef<number[]>([]);
+
+  const cancelGameTimers = () => {
+    gameTimers.current.forEach((timer) => window.clearTimeout(timer));
+    gameTimers.current = [];
+  };
+  const scheduleGame = (callback: () => void, delay: number) => {
+    const timer = window.setTimeout(() => {
+      gameTimers.current = gameTimers.current.filter((item) => item !== timer);
+      callback();
+    }, delay);
+    gameTimers.current.push(timer);
+  };
+  useEffect(() => () => gameTimers.current.forEach((timer) => window.clearTimeout(timer)), []);
+
+  const playWheel = () => {
+    if (wheelPhase === "spinning") return;
+    setWheelPhase("spinning");
+    setSpinResult("");
+    scheduleGame(() => {
+      setSpinResult(["ได้สติกเกอร์ BlueArc (DEMO)", "ได้แต้มตัวอย่าง +1 (ไม่มีมูลค่า)", "ลองใหม่อีกครั้ง (DEMO)"][Math.floor(Math.random() * 3)]);
+      setWheelPhase("revealed");
+    }, 3100);
+  };
+  const flipCoin = (choice: "หัว" | "ก้อย") => {
+    if (coinPhase === "flipping") return;
+    setCoinChoice(choice);
+    setCoinResult("");
+    setCoinPhase("flipping");
+    scheduleGame(() => {
+      const result = Math.random() < 0.5 ? "หัว" : "ก้อย";
+      setCoinResult(`${result} · ${result === choice ? "ทายถูก!" : "รอบนี้ยังไม่ใช่"} (ผล DEMO)`);
+      setCoinPhase("revealed");
+    }, 1900);
+  };
+  const openChest = () => {
+    if (chestPhase === "opening") return;
+    setChestResult("");
+    setChestPhase("opening");
+    scheduleGame(() => {
+      setChestResult(["ปลดล็อกกรอบโปรไฟล์ตัวอย่าง", "เจอไอคอนพิเศษ DEMO", "กล่องว่างเปล่า · ลองใหม่ได้"][Math.floor(Math.random() * 3)]);
+      setChestPhase("revealed");
+    }, 1800);
+  };
+  const playRps = (choice: RpsChoice) => {
+    if (rpsPhase === "countdown") return;
+    setRpsPlayerChoice(choice);
+    setRpsComputerChoice("");
+    setRpsResult("");
+    setRpsVerdict("");
+    setRpsCountdown(3);
+    setRpsPhase("countdown");
+    scheduleGame(() => setRpsCountdown(2), 750);
+    scheduleGame(() => setRpsCountdown(1), 1500);
+    scheduleGame(() => {
+      const opponent = rpsChoices[Math.floor(Math.random() * rpsChoices.length)].id;
+      const won = (choice === "rock" && opponent === "scissors") || (choice === "paper" && opponent === "rock") || (choice === "scissors" && opponent === "paper");
+      const draw = choice === opponent;
+      setRpsComputerChoice(opponent);
+      setRpsVerdict(draw ? "draw" : won ? "win" : "lose");
+      setRpsResult(draw ? "เสมอกัน! ขออีกตาไหม?" : won ? "เยี่ยมเลย คุณชนะรอบนี้!" : "รอบนี้คู่แข่งชนะ ลองใหม่ได้!");
+      setRpsPhase("revealed");
+    }, 2250);
+  };
 
   const visibleProducts = useMemo(() => products.filter((product) => {
     const matchesCategory = category === "ทั้งหมด" || product.category === category;
@@ -81,6 +163,10 @@ export default function Home() {
   const addToCart = (product: Product) => {
     setCart((previous) => [...previous, product]);
     notify(`เพิ่ม ${product.title} ลงตะกร้าแล้ว · ข้อมูล DEMO`);
+  };
+  const buyNow = (product: Product) => {
+    const orderRef = `BA-DEMO-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    notify(`เริ่มสั่งซื้อ ${product.title} · ${orderRef} · DEMO เท่านั้น ไม่มีการชำระเงินจริง`);
   };
   const submitGift = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -97,6 +183,20 @@ export default function Home() {
   const total = cart.reduce((sum, item) => sum + item.price, 0);
 
   const switchView = (next: View) => {
+    cancelGameTimers();
+    setWheelPhase("idle");
+    setSpinResult("");
+    setCoinPhase("idle");
+    setCoinChoice("");
+    setCoinResult("");
+    setChestPhase("idle");
+    setChestResult("");
+    setRpsPhase("idle");
+    setRpsCountdown(3);
+    setRpsPlayerChoice("");
+    setRpsComputerChoice("");
+    setRpsResult("");
+    setRpsVerdict("");
     setView(next);
     setMobileMenu(false);
     setNotice("");
@@ -154,7 +254,7 @@ export default function Home() {
             <div className="filter-row"><div className="category-tabs">{categories.map((item) => <button key={item} className={category === item ? "category-chip selected" : "category-chip"} onClick={() => setCategory(item)}>{item}</button>)}</div><label className="search-box"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ค้นหาสินค้า..." /><kbd>⌘ K</kbd></label></div>
             <div className="product-grid">{visibleProducts.map((product) => <article className="product-card" key={product.id}>
               <div className={`product-art ${product.tone}`}><span className="product-art-shape shape-one" /><span className="product-art-shape shape-two" /><span className="product-glyph">{product.icon}</span>{product.badge && <span className="product-badge">{product.badge}</span>}<DemoBadge small /></div>
-              <div className="product-info"><span className="product-type">{product.category} <span className="type-dot">·</span> {product.sold} ขายแล้ว</span><h3>{product.title}</h3><p>{product.type}</p><div className="product-bottom"><div><strong>{money(product.price)}</strong>{product.oldPrice && <del>{money(product.oldPrice)}</del>}</div><button className="add-button" aria-label={`เพิ่ม ${product.title}`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
+              <div className="product-info"><span className="product-type">{product.category} <span className="type-dot">·</span> {product.sold} ขายแล้ว</span><h3>{product.title}</h3><p>{product.type}</p><div className="product-bottom"><div><strong>{money(product.price)}</strong>{product.oldPrice && <del>{money(product.oldPrice)}</del>}</div></div><div className="product-action-row"><button className="buy-now-button" onClick={() => buyNow(product)}>สั่งซื้อเลย <ArrowRight size={14} /></button><button className="add-button" aria-label={`เพิ่ม ${product.title} ลงตะกร้า`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
             </article>)}</div>
             {visibleProducts.length === 0 && <div className="empty-state"><Search size={23} /><b>ไม่พบสินค้าที่ค้นหา</b><span>ลองเปลี่ยนคำค้นหาหรือหมวดหมู่</span></div>}
           </section>
@@ -193,9 +293,12 @@ export default function Home() {
         {view === "mini-games" && <section className="inner-page">
           <div className="breadcrumb">หน้าร้าน <span>/</span> มินิเกม</div><div className="page-title-row"><div><span className="section-eyebrow">PLAYGROUND</span><h1>มินิเกมสนุก ๆ</h1><p>ทดลองประสบการณ์เกมแบบไม่มีค่าเล่นและไม่มีรางวัลเงินจริง</p></div><DemoBadge /></div>
           <div className="game-warning"><ShieldCheck size={18} /><span>มินิเกมนี้เป็นการจำลองเพื่อดู UI เท่านั้น ไม่หัก Wallet ไม่ได้สุ่มรางวัลจริง และไม่มีมูลค่าแลกเปลี่ยน</span></div>
-          <div className="minigame-grid"><article className="minigame-card wheel-card"><div className="minigame-card-top"><span className="mini-kicker">01 · LUCKY WHEEL</span><DemoBadge small /></div><div className="wheel-visual"><div className="wheel-center">BA</div><span>✦</span><span>+1</span><span>☆</span><span>TRY</span><span>✧</span><span>+0</span></div><h2>วงล้อสีฟ้า</h2><p>วงล้อสาธิต · ผลลัพธ์ไม่มีมูลค่า</p><div className="odds-note">ตัวอย่างผลลัพธ์: สติกเกอร์ · แต้ม DEMO · ลองใหม่</div><button className="outline-button" onClick={() => setSpinResult(["ได้สติกเกอร์ BlueArc (DEMO)", "ได้แต้มตัวอย่าง +1 (ไม่มีมูลค่า)", "ลองใหม่อีกครั้ง (DEMO)"][Math.floor(Math.random() * 3)])}>หมุนวงล้อ DEMO <ArrowRight size={15} /></button>{spinResult && <div className="game-result"><Sparkles size={15} /> ผลตัวอย่าง: {spinResult}</div>}</article>
-            <article className="minigame-card coin-card"><div className="minigame-card-top"><span className="mini-kicker">02 · COIN FLIP</span><DemoBadge small /></div><div className="coin-visual"><span>✦</span></div><h2>โยนเหรียญ</h2><p>เลือกหัวหรือก้อยเพื่อดูตัวอย่างการตอบสนอง</p><div className="coin-actions"><button onClick={() => setCoinResult("หัว (ผลตัวอย่าง DEMO)")}>เลือกหัว</button><button onClick={() => setCoinResult("ก้อย (ผลตัวอย่าง DEMO)")}>เลือกก้อย</button></div>{coinResult && <div className="game-result"><Sparkles size={15} /> {coinResult}</div>}<div className="odds-note">โอกาสตัวอย่าง 50/50 · ไม่มีค่าเล่นหรือเงินรางวัล</div></article>
-            <article className="minigame-card chest-card"><div className="minigame-card-top"><span className="mini-kicker">03 · MYSTERY CHEST</span><DemoBadge small /></div><div className="chest-visual"><Gift size={38} /></div><h2>กล่องปริศนา</h2><p>ดูตัวอย่างหน้ารางวัลและสถานะสต็อก</p><div className="chest-prizes"><span>ไอคอนพิเศษ</span><span>ป้ายโปรไฟล์</span><span>ของตกแต่ง</span></div><button className="outline-button" onClick={() => notify("เปิดกล่องตัวอย่างแล้ว — ไม่มีรางวัลหรือค่าใช้จ่ายจริง")}>เปิดกล่อง DEMO <ArrowRight size={15} /></button></article></div>
+          <div className="minigame-grid">
+            <article className="minigame-card wheel-card"><div className="minigame-card-top"><span className="mini-kicker">01 · LUCKY WHEEL</span><DemoBadge small /></div><div className={`wheel-visual ${wheelPhase === "spinning" ? "is-spinning" : ""}`}><div className="wheel-center">BA</div><span>✦</span><span>+1</span><span>☆</span><span>TRY</span><span>✧</span><span>+0</span></div><h2>วงล้อสีฟ้า</h2><p>วงล้อสาธิต · ผลลัพธ์ไม่มีมูลค่า</p><div className="odds-note">{wheelPhase === "spinning" ? "กำลังหมุน... ลุ้นผลอีกนิด" : "ตัวอย่างผลลัพธ์: สติกเกอร์ · แต้ม DEMO · ลองใหม่"}</div><button className="game-play-button game-play-wheel" disabled={wheelPhase === "spinning"} onClick={playWheel}>{wheelPhase === "spinning" ? "วงล้อกำลังหมุน" : "หมุนวงล้อ DEMO"} <ArrowRight size={15} /></button>{spinResult && <div className="game-result reveal-pop" role="status"><Sparkles size={15} /> ผลตัวอย่าง: {spinResult}</div>}</article>
+            <article className="minigame-card coin-card"><div className="minigame-card-top"><span className="mini-kicker">02 · COIN FLIP</span><DemoBadge small /></div><div className={`coin-visual ${coinPhase === "flipping" ? "is-flipping" : ""} ${coinPhase === "revealed" ? "coin-revealed" : ""}`}><span>{coinPhase === "revealed" ? (coinResult.startsWith("หัว") ? "หัว" : "ก้อย") : "✦"}</span></div><h2>โยนเหรียญ</h2><p>{coinChoice ? `คุณเลือก ${coinChoice} · รอผลเหรียญ...` : "เลือกหัวหรือก้อย แล้วลุ้นพร้อมกัน"}</p><div className="coin-actions"><button className="game-choice-head" disabled={coinPhase === "flipping"} onClick={() => flipCoin("หัว")}>เลือกหัว</button><button className="game-choice-tail" disabled={coinPhase === "flipping"} onClick={() => flipCoin("ก้อย")}>เลือกก้อย</button></div>{coinResult && <div className="game-result reveal-pop" role="status"><Sparkles size={15} /> {coinResult}</div>}<div className="odds-note">โอกาสตัวอย่าง 50/50 · ไม่มีค่าเล่นหรือเงินรางวัล</div></article>
+            <article className="minigame-card chest-card"><div className="minigame-card-top"><span className="mini-kicker">03 · MYSTERY CHEST</span><DemoBadge small /></div><div className={`chest-visual ${chestPhase === "opening" ? "is-opening" : ""} ${chestPhase === "revealed" ? "chest-revealed" : ""}`}><Gift size={38} /><span className="chest-spark chest-spark-one">✦</span><span className="chest-spark chest-spark-two">✧</span></div><h2>กล่องปริศนา</h2><p>{chestPhase === "opening" ? "ฝากความหวังไว้กับกล่อง..." : "เปิดกล่อง ลุ้นดูของตกแต่งตัวอย่าง"}</p><div className="chest-prizes"><span>ไอคอนพิเศษ</span><span>ป้ายโปรไฟล์</span><span>ของตกแต่ง</span></div><button className="game-play-button game-play-chest" disabled={chestPhase === "opening"} onClick={openChest}>{chestPhase === "opening" ? "กำลังเปิดกล่อง..." : "เปิดกล่อง DEMO"} <ArrowRight size={15} /></button>{chestResult && <div className="game-result reveal-pop" role="status"><Sparkles size={15} /> {chestResult}</div>}</article>
+            <article className="minigame-card rps-card"><div className="minigame-card-top"><span className="mini-kicker">04 · ROCK PAPER SCISSORS</span><DemoBadge small /></div><div className={`rps-stage ${rpsPhase === "countdown" ? "rps-stage-countdown" : ""} ${rpsPhase === "revealed" ? `rps-stage-${rpsVerdict}` : ""}`} aria-live="polite"><div className="rps-player"><span className="rps-player-label">คุณ</span><span className={`rps-hand ${rpsPhase === "countdown" ? "rps-hand-shake" : ""}`}>{rpsPhase === "revealed" ? rpsChoices.find((item) => item.id === rpsPlayerChoice)?.icon : "✊"}</span></div><span className="rps-versus">{rpsPhase === "countdown" ? rpsCountdown : "VS"}</span><div className="rps-player"><span className="rps-player-label">BlueBot</span><span className={`rps-hand ${rpsPhase === "countdown" ? "rps-hand-shake rps-hand-delay" : ""}`}>{rpsPhase === "revealed" ? rpsChoices.find((item) => item.id === rpsComputerChoice)?.icon : "?"}</span></div></div><h2>เป่ายิ้งฉุบ</h2><p>{rpsPhase === "countdown" ? "ตั้งท่าไว้... พร้อมแล้วออกพร้อมกัน!" : "เลือกมือ แล้วรอจังหวะเปิดผลพร้อมคู่แข่ง"}</p><div className="rps-choice-row">{rpsChoices.map((item) => <button key={item.id} className={`rps-choice-button rps-choice-${item.id}`} disabled={rpsPhase === "countdown"} onClick={() => playRps(item.id)} aria-label={`เลือก${item.label}`}><span>{item.icon}</span><small>{item.label}</small></button>)}</div>{rpsPhase === "countdown" && <div className="rps-countdown-caption">เป่ายิ้งฉุบ... {rpsCountdown}</div>}{rpsResult && <div className={`rps-result rps-result-${rpsVerdict} reveal-pop`} role="status"><Sparkles size={16} /> {rpsResult}</div>}<div className="odds-note">เล่นฟรี · ไม่มีเดิมพัน ไม่มีเงินหรือรางวัลจริง</div></article>
+          </div>
           <div className="guarantee-row"><div className="guarantee-icon"><BadgeCheck size={20} /></div><div><b>ระบบรางวัลสะสม (ตัวอย่าง)</b><p>แสดงความคืบหน้า milestone แบบ DEMO · 2 จาก 5 รอบ</p></div><div className="guarantee-progress"><span style={{ width: "40%" }} /></div><DemoBadge small /></div>
         </section>}
 
