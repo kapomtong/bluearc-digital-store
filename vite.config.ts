@@ -163,6 +163,8 @@ function vitePluginPublicPlatformConfig(): Plugin {
       });
     },
     generateBundle() {
+      // Vercel serves this endpoint from the shared serverless API function at runtime.
+      if (process.env.VERCEL === "1") return;
       this.emitFile({ type: "asset", fileName: "api/platform/config.js", source: publicPlatformScript() });
     },
   };

@@ -1,0 +1,5 @@
+-- BlueArc data snapshot note (2026-12-12)
+-- The five application tables in schema bluearc each reported 0 rows at export time:
+-- product_categories, products, orders, order_items, wallet_ledger.
+-- No INSERT statements are needed for this empty application-data snapshot.
+-- Apply the versioned schema in ../migrations/ to create the tables and RLS.

@@ -1,0 +1,22 @@
+{
+  "project": "BlueArc Digital Store",
+  "source": "Git tracked files at HEAD",
+  "database_scope": "BlueArc schema only; schema migrations included; application tables empty at export",
+  "supabase_project_ref": "uoqlgwdkuqfkkgaqfqqy",
+  "observed_bluearc_tables": {
+    "product_categories": 0,
+    "products": 0,
+    "orders": 0,
+    "order_items": 0,
+    "wallet_ledger": 0
+  },
+  "excluded": [
+    ".env and credentials",
+    ".git",
+    "node_modules",
+    "dist",
+    "Supabase-managed/system schemas",
+    "other application schemas"
+  ],
+  "is_full_supabase_instance_backup": false
+}
