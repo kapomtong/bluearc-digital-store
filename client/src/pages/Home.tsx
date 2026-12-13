@@ -4,13 +4,13 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDownLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy,
   Flame, Gift, Headphones, Layers, LockKeyhole, Mail, Megaphone, Menu, MessageCircle, Minus, PackageCheck,
-  Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Ticket, Users,
+  MessageSquareWarning, Plus, Search, Send, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Ticket, Users,
   Volume2, VolumeX, Wallet, X, Zap,
 } from "lucide-react";
 import { OrderCheckoutModal } from "@/components/OrderCheckoutModal";
 import { UserAccountMenu } from "@/components/UserAccountMenu";
 import { ProductArtwork } from "@/components/ProductArtwork";
-import { bluearcApi, BlueArcApiError, type BlueArcOrder, type BlueArcUser, type EmailVerifyPerk, type MiniGamePlayResult, type StoreCatalog, type StorePulse, type WalletView } from "@/lib/bluearc-api";
+import { bluearcApi, BlueArcApiError, type BlueArcOrder, type BlueArcUser, type EmailVerifyPerk, type FlashSaleConfig, type MiniGamePlayResult, type ReviewRecord, type StoreCatalog, type StorePulse, type SupportTicketRecord, type UserVipStatus, type WalletView } from "@/lib/bluearc-api";
 import {
   parseMiniGamesConfig,
   parseStoreContact,
@@ -84,6 +84,17 @@ export default function Home() {
   const [personalDiscount, setPersonalDiscount] = useState<PersonalDiscount | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
   const [emailVerifyPerk, setEmailVerifyPerk] = useState<EmailVerifyPerk | null>(null);
+  const [vipStatus, setVipStatus] = useState<UserVipStatus | null>(null);
+  const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
+  const [flashTick, setFlashTick] = useState(() => Date.now());
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claimSubject, setClaimSubject] = useState("โค้ดใช้งานไม่ได้ / มีปัญหา");
+  const [claimMessage, setClaimMessage] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [addedReviews, setAddedReviews] = useState<ReviewRecord[]>([]);
   const [storePulse, setStorePulse] = useState<StorePulse>({ memberCount: 0, soldCount: 0, recentPurchases: [] });
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [orders, setOrders] = useState<BlueArcOrder[]>([]);
@@ -137,6 +148,7 @@ export default function Home() {
       setPersonalDiscount(account.personalDiscount ?? null);
       setEmailVerified(Boolean(account.emailVerified));
       setEmailVerifyPerk(account.emailVerifyPerk ?? null);
+      setVipStatus(account.vipStatus ?? null);
       setStorePulse(pulse);
       setCatalogError("");
     }).catch((error: unknown) => {
@@ -164,11 +176,13 @@ export default function Home() {
       bluearcApi.getWallet(),
       bluearcApi.getOrders(),
       bluearcApi.getMiniGameStatus().catch(() => ({ freeSpins: 0 })),
-    ]).then(([nextWallet, nextOrders, mgStatus]) => {
+      bluearcApi.getTickets().catch(() => ({ tickets: [] })),
+    ]).then(([nextWallet, nextOrders, mgStatus, ticketRes]) => {
       if (!alive) return;
       setWallet(nextWallet);
       setOrders(nextOrders);
       setFreeSpins(mgStatus.freeSpins);
+      setTickets(ticketRes.tickets || []);
     }).catch((error: unknown) => {
       if (alive) {
         setWallet(null);
@@ -202,6 +216,97 @@ export default function Home() {
 
   const storeContact = useMemo(() => parseStoreContact(catalog.media), [catalog.media]);
   const theme = useMemo(() => parseStoreTheme(catalog.media), [catalog.media]);
+
+  const flashSale = useMemo<FlashSaleConfig>(() => {
+    const raw = (catalog.media?.__publicFlashSale || {}) as Partial<FlashSaleConfig>;
+    return {
+      enabled: raw.enabled === true,
+      title: typeof raw.title === "string" && raw.title ? raw.title : "⚡ FLASH SALE ดีลเดือดจำกัดเวลา",
+      endsAt: typeof raw.endsAt === "string" ? raw.endsAt : null,
+      accentColor: typeof raw.accentColor === "string" ? raw.accentColor : "#f97316",
+      items: Array.isArray(raw.items) ? raw.items : [],
+    };
+  }, [catalog.media]);
+
+  useEffect(() => {
+    if (!flashSale.enabled) return;
+    const id = window.setInterval(() => setFlashTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [flashSale.enabled]);
+
+  const flashCountdown = useMemo(() => {
+    if (!flashSale.enabled || flashSale.items.length === 0) return { active: false, h: "00", m: "00", s: "00" };
+    if (!flashSale.endsAt) return { active: true, h: "23", m: "59", s: "59" };
+    const diff = new Date(flashSale.endsAt).getTime() - flashTick;
+    if (Number.isNaN(diff) || diff <= 0) return { active: false, h: "00", m: "00", s: "00" };
+    const totalSec = Math.floor(diff / 1000);
+    return {
+      active: true,
+      h: String(Math.floor(totalSec / 3600)).padStart(2, "0"),
+      m: String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0"),
+      s: String(totalSec % 60).padStart(2, "0"),
+    };
+  }, [flashSale, flashTick]);
+
+  const flashItemMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!flashCountdown.active) return map;
+    for (const it of flashSale.items) map.set(it.productId, it.discountPercent);
+    return map;
+  }, [flashSale.items, flashCountdown.active]);
+
+  const reviewsByProduct = useMemo(() => {
+    const pub = Array.isArray(catalog.media?.__publicReviews) ? (catalog.media.__publicReviews as ReviewRecord[]) : [];
+    const seen = new Set<string>();
+    const map = new Map<string, ReviewRecord[]>();
+    for (const rv of [...addedReviews, ...pub]) {
+      if (!rv?.id || seen.has(rv.id)) continue;
+      seen.add(rv.id);
+      const list = map.get(rv.productId) || [];
+      list.push(rv);
+      map.set(rv.productId, list);
+    }
+    return map;
+  }, [catalog.media, addedReviews]);
+
+  const submitReview = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!quickViewProduct || !reviewComment.trim()) return;
+    setReviewBusy(true);
+    try {
+      const res = await bluearcApi.createReview({ productId: quickViewProduct.id, rating: reviewRating, comment: reviewComment.trim() });
+      setAddedReviews((prev) => [res.review, ...prev]);
+      setReviewComment("");
+      setReviewRating(5);
+      notify("ส่งรีวิวขอบคุณสำหรับคะแนนของคุณ!");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "ส่งรีวิวไม่สำเร็จ");
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const submitClaimTicket = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || !claimMessage.trim()) return;
+    setClaimBusy(true);
+    try {
+      const res = await bluearcApi.createTicket({
+        orderId: selectedOrder.id,
+        orderNumber: selectedOrder.orderNumber,
+        subject: claimSubject,
+        message: claimMessage.trim(),
+      });
+      setTickets((prev) => [res.ticket, ...prev]);
+      setClaimMessage("");
+      setClaimOpen(false);
+      notify("ส่งแจ้งเคลมถึงแอดมินเรียบร้อยแล้ว");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "ส่งแจ้งเคลมไม่สำเร็จ");
+    } finally {
+      setClaimBusy(false);
+    }
+  };
   const storeMenus = useMemo(() => parseStoreMenus(catalog.media), [catalog.media]);
   const miniGamesConfig = useMemo(() => parseMiniGamesConfig(catalog.media), [catalog.media]);
   const activeMiniGames = useMemo(
@@ -259,15 +364,34 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, [storePulse.recentPurchases.length]);
 
-  const themeVars = useMemo(() => ({
-    "--primary": theme.primaryColor,
-    "--ba-accent": theme.accentColor,
-    ...(theme.textColor ? { "--ba-text": theme.textColor, "--ink": theme.textColor } : {}),
-    ...(theme.mutedTextColor ? { "--ba-muted": theme.mutedTextColor, "--muted": theme.mutedTextColor } : {}),
-    ...(theme.desktopBgUrl ? { "--ba-bg-desktop": `url("${theme.desktopBgUrl}")` } : {}),
-    ...(theme.tabletBgUrl ? { "--ba-bg-tablet": `url("${theme.tabletBgUrl}")` } : {}),
-    ...(theme.mobileBgUrl ? { "--ba-bg-mobile": `url("${theme.mobileBgUrl}")` } : {}),
-  } as CSSProperties), [theme.primaryColor, theme.accentColor, theme.textColor, theme.mutedTextColor, theme.desktopBgUrl, theme.tabletBgUrl, theme.mobileBgUrl]);
+  const isLightHex = (hex?: string) => {
+    if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) return false;
+    const h = hex.trim().slice(1);
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 145;
+  };
+
+  const themeVars = useMemo(() => {
+    const safeText = resolvedDark
+      ? (theme.textColor && isLightHex(theme.textColor) ? theme.textColor : "#f8fafc")
+      : (theme.textColor && !isLightHex(theme.textColor) ? theme.textColor : "#0f172a");
+    const safeMuted = resolvedDark
+      ? (theme.mutedTextColor && isLightHex(theme.mutedTextColor) ? theme.mutedTextColor : "#cbd5e1")
+      : (theme.mutedTextColor && !isLightHex(theme.mutedTextColor) ? theme.mutedTextColor : "#475569");
+    return {
+      "--primary": theme.primaryColor,
+      "--ba-accent": theme.accentColor,
+      "--ba-text": safeText,
+      "--ink": safeText,
+      "--ba-muted": safeMuted,
+      "--muted": safeMuted,
+      ...(theme.desktopBgUrl ? { "--ba-bg-desktop": `url("${theme.desktopBgUrl}")` } : {}),
+      ...(theme.tabletBgUrl ? { "--ba-bg-tablet": `url("${theme.tabletBgUrl}")` } : {}),
+      ...(theme.mobileBgUrl ? { "--ba-bg-mobile": `url("${theme.mobileBgUrl}")` } : {}),
+    } as CSSProperties;
+  }, [resolvedDark, theme.primaryColor, theme.accentColor, theme.textColor, theme.mutedTextColor, theme.desktopBgUrl, theme.tabletBgUrl, theme.mobileBgUrl]);
 
   const products = useMemo<Product[]>(() => catalog.products.map((product) => ({
     ...product,
@@ -571,10 +695,13 @@ export default function Home() {
             user={user}
             isAdmin={isAdmin}
             surfacePref={surfacePref}
+            isDark={resolvedDark}
             onChangeSurfacePref={handleSurfacePref}
             walletBalance={walletBalance}
             freeSpins={freeSpins}
             personalDiscount={personalDiscount}
+            vipStatus={vipStatus}
+            onReferralApplied={refreshAccount}
             emailVerified={emailVerified}
             emailVerifyPerk={emailVerifyPerk}
             onEmailVerified={() => {
@@ -747,6 +874,46 @@ export default function Home() {
           })}
         </section>
 
+        {flashCountdown.active && (
+          <section className="flash-sale-showcase" style={{ ["--flash-accent" as string]: flashSale.accentColor }}>
+            <div className="flash-sale-head">
+              <div className="flash-sale-title-wrap">
+                <span className="flash-live-badge"><Zap size={13} /> FLASH DEAL</span>
+                <h2>{flashSale.title}</h2>
+              </div>
+              <div className="flash-countdown-group" aria-label="เวลานับถอยหลัง Flash Sale">
+                <div className="flash-digit-box"><b>{flashCountdown.h}</b><span>ชม.</span></div>
+                <i>:</i>
+                <div className="flash-digit-box"><b>{flashCountdown.m}</b><span>นาที</span></div>
+                <i>:</i>
+                <div className="flash-digit-box"><b>{flashCountdown.s}</b><span>วิ</span></div>
+              </div>
+            </div>
+            <div className="flash-cards-rail">
+              {flashSale.items.map((item) => {
+                const prod = products.find((p) => p.id === item.productId);
+                if (!prod) return null;
+                const salePrice = Math.max(0, Math.round(prod.price * (1 - item.discountPercent / 100)));
+                return (
+                  <button type="button" key={prod.id} className="flash-mini-card" onClick={() => openQuickView(prod)}>
+                    <span className="flash-pct-pill">-{item.discountPercent}%</span>
+                    <div className="flash-mini-art">
+                      <ProductArtwork productId={prod.id} tone={prod.tone} size="thumb" imageUrl={prod.imageUrl || undefined} icon={prod.icon} />
+                    </div>
+                    <div className="flash-mini-meta">
+                      <strong>{prod.title}</strong>
+                      <div className="flash-mini-prices">
+                        <b>{money(salePrice)}</b>
+                        <del>{money(prod.price)}</del>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         <section className="section-block product-section" id="catalog">
           <div className="section-heading"><div><span className="section-eyebrow">SHOP CATALOG</span><h2>สินค้าทั้งหมดในร้าน <span className="heading-dot">.</span></h2><p>เลือกหมวดหมู่ที่สนใจ หรือค้นหาสินค้าที่ต้องการได้เลย</p></div><button className="text-link" onClick={() => { setCategory("ทั้งหมด"); setSearch(""); }}>ดูทั้งหมด <ArrowRight size={15} /></button></div>
           <div className="filter-row"><div className="category-tabs">{categoryNames.map((name) => <button key={name} className={category === name ? "category-chip selected" : "category-chip"} onClick={() => setCategory(name)}>{name}</button>)}</div><label className="search-box"><Search size={16} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ค้นหาสินค้าที่ต้องการ..." /></label></div>
@@ -770,9 +937,21 @@ export default function Home() {
                 return <motion.article className="product-card" key={product.id} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 320, damping: 24 }}>
                   <div className="product-card-clickable" onClick={() => openQuickView(product)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") openQuickView(product); }}>
                     <div className={`product-art ${product.tone}`}><ProductArtwork productId={product.id} tone={product.tone} size="card" imageUrl={product.imageUrl || undefined} icon={product.icon} />{product.badge && <span className="product-badge">{product.badge}</span>}{!available && <span className="product-out-of-stock-chip">สินค้าหมด</span>}<span className="product-speed-pill"><ShieldCheck size={11} /> {product.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${product.stock ?? 0}`}</span></div>
-                    <div className="product-info-top"><span className="product-type">{product.category} <span className="type-dot">·</span> {product.type}</span><h3>{product.title}</h3><p>{product.description || ""}</p></div>
+                    <div className="product-info-top">
+                      <div className="product-type-row">
+                        <span className="product-type">{product.category} <span className="type-dot">·</span> {product.type}</span>
+                        {(() => {
+                          const rvs = reviewsByProduct.get(product.id);
+                          if (!rvs || rvs.length === 0) return null;
+                          const avg = (rvs.reduce((s, r) => s + r.rating, 0) / rvs.length).toFixed(1);
+                          return <span className="product-star-pill"><Star size={11} fill="currentColor" /> {avg} ({rvs.length})</span>;
+                        })()}
+                      </div>
+                      <h3>{product.title}</h3>
+                      <p>{product.description || ""}</p>
+                    </div>
                   </div>
-                  <div className="product-info-bottom"><div className="product-bottom"><div className="product-price-inline"><strong>{money(product.price)}</strong>{discountFor(product) > 0 && <span className="product-discount-fire"><Flame size={12} className="fire-flicker-icon" /> ลด {discountFor(product)}%</span>}{product.oldPrice && product.oldPrice > product.price && <del>{money(product.oldPrice)}</del>}</div></div><div className="product-action-row"><button className="buy-now-button" disabled={!available} onClick={() => openBuyModal(product)}>{available ? <>สั่งซื้อเลย <ArrowRight size={14} /></> : "สินค้าหมด"}</button><button className="add-button" disabled={!available} aria-label={`เพิ่ม ${product.title} ลงตะกร้า`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
+                  <div className="product-info-bottom"><div className="product-bottom"><div className="product-price-inline"><strong>{money(product.price)}</strong>{flashItemMap.has(product.id) ? <span className="product-discount-fire"><Zap size={12} className="fire-flicker-icon" /> Flash -{flashItemMap.get(product.id)}%</span> : discountFor(product) > 0 ? <span className="product-discount-fire"><Flame size={12} className="fire-flicker-icon" /> ลด {discountFor(product)}%</span> : null}{product.oldPrice && product.oldPrice > product.price && <del>{money(product.oldPrice)}</del>}</div></div><div className="product-action-row"><button className="buy-now-button" disabled={!available} onClick={() => openBuyModal(product)}>{available ? <>สั่งซื้อเลย <ArrowRight size={14} /></> : "สินค้าหมด"}</button><button className="add-button" disabled={!available} aria-label={`เพิ่ม ${product.title} ลงตะกร้า`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
                 </motion.article>;
               })}
 
@@ -892,6 +1071,44 @@ export default function Home() {
               <button type="button" className="primary-button" disabled={!isAvailable(quickViewProduct)} onClick={() => openBuyModal(quickViewProduct, quickViewQty)}>
                 สั่งซื้อเลย <ArrowRight size={15} />
               </button>
+            </div>
+
+            <div className="quickview-reviews-box">
+              <div className="quickview-reviews-head">
+                <strong><Star size={14} className="inline text-amber-500" fill="currentColor" /> รีวิวจากผู้ซื้อ ({(reviewsByProduct.get(quickViewProduct.id) || []).length})</strong>
+              </div>
+              {user && (
+                <form className="quickview-review-form" onSubmit={(e) => void submitReview(e)}>
+                  <div className="star-picker-row">
+                    {[1, 2, 3, 4, 5].map((st) => (
+                      <button key={st} type="button" onClick={() => setReviewRating(st)} className={`star-pick-btn ${st <= reviewRating ? "is-lit" : ""}`}>
+                        <Star size={16} fill={st <= reviewRating ? "currentColor" : "none"} />
+                      </button>
+                    ))}
+                    <span className="text-xs opacity-70">{reviewRating} / 5 ดาว</span>
+                  </div>
+                  <div className="quickview-review-input-row">
+                    <input value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="เขียนรีวิวสินค้านี้..." maxLength={300} />
+                    <button type="submit" className="primary-button compact" disabled={reviewBusy || !reviewComment.trim()}>
+                      <Send size={13} /> {reviewBusy ? "ส่ง..." : "ส่งรีวิว"}
+                    </button>
+                  </div>
+                </form>
+              )}
+              <div className="quickview-review-list">
+                {(reviewsByProduct.get(quickViewProduct.id) || []).slice(0, 5).map((rv) => (
+                  <div key={rv.id} className="quickview-review-item">
+                    <div className="quickview-review-meta">
+                      <b>{rv.buyerName}</b>
+                      <span className="text-amber-500">{"★".repeat(rv.rating)}</span>
+                    </div>
+                    <p>{rv.comment}</p>
+                  </div>
+                ))}
+                {(reviewsByProduct.get(quickViewProduct.id) || []).length === 0 && (
+                  <div className="quickview-review-empty">ยังไม่มีรีวิวสำหรับสินค้านี้</div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1114,6 +1331,62 @@ export default function Home() {
 
     <OrderCheckoutModal product={checkoutProduct} initialQuantity={checkoutQty} walletBalance={walletBalance} isAuthenticated={Boolean(user)} personalDiscount={personalDiscount} onRequestLogin={() => setLocation("/login")} onRequestTopUp={() => { setCheckoutProduct(null); switchView("wallet"); }} onClose={() => setCheckoutProduct(null)} onOrderCreated={onOrderCreated} onViewOrders={() => switchView("orders")} />
 
-    {selectedOrder && <div className="checkout-scrim" onClick={() => setSelectedOrder(null)}><motion.div className="order-detail-modal" initial={{ opacity: 0, scale: .95, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(event) => event.stopPropagation()}><div className="checkout-header"><div className="checkout-header-title"><span className="checkout-eyebrow">รายละเอียดคำสั่งซื้อ</span><h2>#{selectedOrder.orderNumber}</h2></div><button className="icon-button" onClick={() => setSelectedOrder(null)} aria-label="ปิด"><X size={18} /></button></div><div className="order-detail-body">{selectedOrder.items.map((item, index) => <div className="order-detail-line" key={`${selectedOrder.id}-${index}`}><span><b>{item.title}</b><small>จำนวน {item.quantity} · {money(item.unitPrice)} / ชิ้น</small></span><strong>{money(item.unitPrice * item.quantity)}</strong></div>)}<div className="order-detail-meta"><div><span>วันที่สั่งซื้อ</span><b>{dateTime(selectedOrder.createdAt)}</b></div><div><span>ชำระผ่าน</span><b>{selectedOrder.paymentMethod || "BlueArc Wallet"}</b></div><div><span>สถานะ</span><b>{statusLabel(selectedOrder.status)}</b></div></div>{selectedOrder.fulfillmentNote && <div className="fulfillment-note"><b>สินค้า / ข้อความที่ได้รับ</b><pre className="fulfillment-code-box">{selectedOrder.fulfillmentNote}</pre></div>}<button className="primary-button form-submit" onClick={() => setSelectedOrder(null)}>ปิดหน้าต่าง</button></div></motion.div></div>}
+    {selectedOrder && <div className="checkout-scrim" onClick={() => setSelectedOrder(null)}><motion.div className="order-detail-modal" initial={{ opacity: 0, scale: .95, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(event) => event.stopPropagation()}><div className="checkout-header"><div className="checkout-header-title"><span className="checkout-eyebrow">รายละเอียดคำสั่งซื้อ</span><h2>#{selectedOrder.orderNumber}</h2></div><button className="icon-button" onClick={() => setSelectedOrder(null)} aria-label="ปิด"><X size={18} /></button></div><div className="order-detail-body">{selectedOrder.items.map((item, index) => <div className="order-detail-line" key={`${selectedOrder.id}-${index}`}><span><b>{item.title}</b><small>จำนวน {item.quantity} · {money(item.unitPrice)} / ชิ้น</small></span><strong>{money(item.unitPrice * item.quantity)}</strong></div>)}<div className="order-detail-meta"><div><span>วันที่สั่งซื้อ</span><b>{dateTime(selectedOrder.createdAt)}</b></div><div><span>ชำระผ่าน</span><b>{selectedOrder.paymentMethod || "BlueArc Wallet"}</b></div><div><span>สถานะ</span><b>{statusLabel(selectedOrder.status)}</b></div></div>{selectedOrder.fulfillmentNote && <div className="fulfillment-note"><b>สินค้า / ข้อความที่ได้รับ</b><pre className="fulfillment-code-box">{selectedOrder.fulfillmentNote}</pre></div>}
+      {(() => {
+        const orderTickets = tickets.filter((t) => t.orderId === selectedOrder.id);
+        return (
+          <div className="order-claim-section">
+            {orderTickets.map((t) => (
+              <div key={t.id} className="order-ticket-card">
+                <div className="order-ticket-head">
+                  <b><MessageSquareWarning size={14} className="inline" /> {t.subject}</b>
+                  <span className={`ba-ticket-status is-${t.status}`}>
+                    {t.status === "open" ? "รอตรวจสอบ" : t.status === "investigating" ? "กำลังตรวจสอบ" : t.status === "resolved" ? "เคลมสำเร็จ" : "ปฏิเสธ"}
+                  </span>
+                </div>
+                <p className="order-ticket-msg">{t.message}</p>
+                {t.adminReply && <div className="order-ticket-reply"><b>แอดมินตอบกลับ:</b> {t.adminReply}</div>}
+                {t.replacementCode && (
+                  <div className="order-ticket-code">
+                    <b>โค้ดชดเชยที่ได้รับ:</b>
+                    <code>{t.replacementCode}</code>
+                    <button type="button" className="outline-button compact" onClick={() => { void navigator.clipboard?.writeText(t.replacementCode); notify("คัดลอกโค้ดชดเชยแล้ว"); }}>
+                      <Copy size={12} /> คัดลอก
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {!claimOpen ? (
+              <button type="button" className="outline-button form-submit" onClick={() => setClaimOpen(true)}>
+                <MessageSquareWarning size={15} /> แจ้งเคลม / ปัญหาออเดอร์นี้
+              </button>
+            ) : (
+              <form className="order-claim-form" onSubmit={(e) => void submitClaimTicket(e)}>
+                <label className="field-label">
+                  หัวข้อปัญหา
+                  <select value={claimSubject} onChange={(e) => setClaimSubject(e.target.value)}>
+                    <option value="โค้ดใช้งานไม่ได้ / มีปัญหา">โค้ดใช้งานไม่ได้ / มีปัญหา</option>
+                    <option value="รหัสผ่านไม่ถูกต้อง">รหัสผ่านไม่ถูกต้อง</option>
+                    <option value="ไม่ได้รับสินค้า / ส่งไม่ครบ">ไม่ได้รับสินค้า / ส่งไม่ครบ</option>
+                    <option value="ปัญหาอื่นๆ">ปัญหาอื่นๆ</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  รายละเอียดเพิ่มเติม
+                  <textarea rows={3} required value={claimMessage} onChange={(e) => setClaimMessage(e.target.value)} placeholder="อธิบายปัญหาที่พบเพื่อให้แอดมินตรวจสอบได้ไวขึ้น..." />
+                </label>
+                <div className="order-claim-actions">
+                  <button type="button" className="outline-button" onClick={() => setClaimOpen(false)}>ยกเลิก</button>
+                  <button type="submit" className="primary-button" disabled={claimBusy || !claimMessage.trim()}>
+                    <Send size={14} /> {claimBusy ? "กำลังส่ง..." : "ส่งแจ้งเคลม"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        );
+      })()}
+      <button className="primary-button form-submit" onClick={() => { setSelectedOrder(null); setClaimOpen(false); }}>ปิดหน้าต่าง</button></div></motion.div></div>}
   </div>;
 }

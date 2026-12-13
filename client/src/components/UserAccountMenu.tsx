@@ -21,9 +21,12 @@ import {
   User,
   UserCheck,
   Wallet,
+  Copy,
+  Crown,
+  Gift,
   X,
 } from "lucide-react";
-import { bluearcApi, type BlueArcUser, type EmailVerifyPerk, type PersonalDiscount } from "@/lib/bluearc-api";
+import { bluearcApi, type BlueArcUser, type EmailVerifyPerk, type PersonalDiscount, type ReferralMeView, type UserVipStatus } from "@/lib/bluearc-api";
 import { getPasswordStrength } from "@/lib/password-strength";
 
 interface SavedAccountItem {
@@ -68,10 +71,13 @@ interface UserAccountMenuProps {
   walletBalance: number | null;
   freeSpins: number;
   personalDiscount: PersonalDiscount | null;
+  vipStatus?: UserVipStatus | null;
+  onReferralApplied?: () => void;
   emailVerified?: boolean;
   emailVerifyPerk?: EmailVerifyPerk | null;
   onEmailVerified?: () => void;
   surfacePref: "light" | "dark" | "system";
+  isDark?: boolean;
   onChangeSurfacePref: (next: "light" | "dark" | "system") => void;
   onUserUpdated: (nextUser: BlueArcUser) => void;
   onAccountSwitched: () => void;
@@ -88,10 +94,13 @@ export function UserAccountMenu({
   walletBalance,
   freeSpins,
   personalDiscount,
+  vipStatus = null,
+  onReferralApplied,
   emailVerified = false,
   emailVerifyPerk = null,
   onEmailVerified,
   surfacePref,
+  isDark = false,
   onChangeSurfacePref,
   onUserUpdated,
   onAccountSwitched,
@@ -111,6 +120,36 @@ export function UserAccountMenu({
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [otpInput, setOtpInput] = useState("");
+  const [referralData, setReferralData] = useState<ReferralMeView | null>(null);
+  const [refCodeInput, setRefCodeInput] = useState("");
+  const [refBusy, setRefBusy] = useState(false);
+
+  useEffect(() => {
+    if (activeModal !== "perks") return;
+    let cancelled = false;
+    bluearcApi.getReferralMe().then((res) => {
+      if (!cancelled) setReferralData(res);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [activeModal]);
+
+  const handleApplyReferral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refCodeInput.trim()) return;
+    setRefBusy(true);
+    try {
+      const res = await bluearcApi.applyReferralCode(refCodeInput.trim());
+      notify(`ใช้โค้ดแนะนำเพื่อนสำเร็จ! รับโบนัส ฿${res.welcomeBonus}`);
+      setRefCodeInput("");
+      const updated = await bluearcApi.getReferralMe();
+      setReferralData(updated);
+      onReferralApplied?.();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "ใช้โค้ดแนะนำเพื่อนไม่สำเร็จ");
+    } finally {
+      setRefBusy(false);
+    }
+  };
   const [otpBusy, setOtpBusy] = useState(false);
   const [otpVerifyBusy, setOtpVerifyBusy] = useState(false);
   const [otpMessage, setOtpMessage] = useState("");
@@ -381,7 +420,7 @@ export function UserAccountMenu({
 
       {activeModal === "perks" && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setActiveModal(null)}>
-          <div className="modal-card user-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className={`modal-card user-modal-card ${isDark ? "is-dark" : ""}`} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <h3>พอยต์และสิทธิ์พิเศษของคุณ</h3>
               <button type="button" className="icon-button" onClick={() => setActiveModal(null)} aria-label="ปิด">
@@ -389,6 +428,79 @@ export function UserAccountMenu({
               </button>
             </div>
             <div className="user-perks-list">
+              {vipStatus?.enabled && (
+                <div
+                  className="vip-rank-card"
+                  style={{ ["--vip-color" as string]: vipStatus.currentTier?.badgeColor || "#0ea5e9" }}
+                >
+                  <div className="vip-rank-top">
+                    <div className="vip-rank-badge">
+                      <span className="vip-rank-icon">{vipStatus.currentTier?.icon || "🌟"}</span>
+                      <div>
+                        <div className="vip-rank-label">ระดับสมาชิกปัจจุบัน</div>
+                        <div className="vip-rank-name">{vipStatus.currentTier ? vipStatus.currentTier.name : "สมาชิกทั่วไป"}</div>
+                      </div>
+                    </div>
+                    <div className="vip-rank-spend">
+                      <span>ยอดซื้อสะสม</span>
+                      <b>{money(vipStatus.totalSpent)}</b>
+                    </div>
+                  </div>
+                  <div className="vip-progress-track">
+                    <div className="vip-progress-fill" style={{ width: `${vipStatus.progressPercent}%` }} />
+                  </div>
+                  <div className="vip-rank-foot">
+                    {vipStatus.nextTier ? (
+                      <span>
+                        อีก <b>{money(Math.max(0, vipStatus.nextTier.minSpend - vipStatus.totalSpent))}</b> เพื่อขึ้นเป็น <b>{vipStatus.nextTier.icon} {vipStatus.nextTier.name}</b> (ลด {vipStatus.nextTier.discountPercent}%)
+                      </span>
+                    ) : (
+                      <span><Crown size={13} className="inline" /> คุณอยู่ระดับสูงสุดแล้ว! รับส่วนลด {vipStatus.currentTier?.discountPercent || 0}% ทุกออเดอร์</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {referralData?.config?.enabled && (
+                <div className="ref-hub-card">
+                  <div className="ref-hub-head">
+                    <div className="flex items-center gap-2">
+                      <Gift size={18} className="text-emerald-500" />
+                      <strong>ชวนเพื่อนรับค่าคอมฯ {referralData.config.commissionPercent}%</strong>
+                    </div>
+                    <span className="ref-hub-stat">ชวนแล้ว {referralData.invitedCount} คน · ได้ ฿{referralData.totalEarned.toLocaleString("th-TH")}</span>
+                  </div>
+                  <p className="ref-hub-note">{referralData.config.note}</p>
+                  <div className="ref-code-row">
+                    <span className="ref-code-pill">{referralData.myCode}</span>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(referralData.myCode);
+                        notify(`คัดลอกโค้ดแนะนำเพื่อน ${referralData.myCode} แล้ว`);
+                      }}
+                    >
+                      <Copy size={13} /> คัดลอกโค้ด
+                    </button>
+                  </div>
+                  {!referralData.referredBy ? (
+                    <form className="ref-apply-row" onSubmit={(e) => void handleApplyReferral(e)}>
+                      <input
+                        value={refCodeInput}
+                        onChange={(e) => setRefCodeInput(e.target.value.toUpperCase())}
+                        placeholder={`กรอกโค้ดเพื่อนรับโบนัส ฿${referralData.config.welcomeBonus}`}
+                      />
+                      <button type="submit" className="primary-button" disabled={refBusy || !refCodeInput.trim()}>
+                        {refBusy ? "กำลังตรวจสอบ..." : "รับโบนัส"}
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="ref-applied-tag"><Check size={13} /> บัญชีนี้ใช้โค้ดแนะนำเพื่อนเรียบร้อยแล้ว</div>
+                  )}
+                </div>
+              )}
+
               <div className={`user-perk-box ${personalDiscount && personalDiscount.percent > 0 ? "is-active" : ""}`}>
                 <div className="user-perk-icon"><BadgePercent size={20} /></div>
                 <div>
@@ -472,7 +584,7 @@ export function UserAccountMenu({
 
       {activeModal === "settings" && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setActiveModal(null)}>
-          <div className="modal-card user-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className={`modal-card user-modal-card ${isDark ? "is-dark" : ""}`} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <h3>ตั้งค่าบัญชีผู้ใช้</h3>
               <button type="button" className="icon-button" onClick={() => setActiveModal(null)} aria-label="ปิด">
@@ -564,7 +676,7 @@ export function UserAccountMenu({
 
       {activeModal === "switch" && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setActiveModal(null)}>
-          <div className="modal-card user-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className={`modal-card user-modal-card ${isDark ? "is-dark" : ""}`} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <h3>สลับบัญชีผู้ใช้</h3>
               <button type="button" className="icon-button" onClick={() => setActiveModal(null)} aria-label="ปิด">
@@ -648,9 +760,13 @@ export function UserAccountMenu({
         aria-label="เปิดเมนูบัญชีผู้ใช้"
       >
         <span className="rex-trigger-circle">{initial}</span>
-        {personalDiscount && personalDiscount.percent > 0 && (
+        {vipStatus?.enabled && vipStatus.currentTier ? (
+          <span className="user-vip-mini" style={{ background: vipStatus.currentTier.badgeColor }}>
+            {vipStatus.currentTier.icon} {vipStatus.currentTier.name}
+          </span>
+        ) : personalDiscount && personalDiscount.percent > 0 ? (
           <span className="user-vip-mini">-{personalDiscount.percent}%</span>
-        )}
+        ) : null}
       </button>
 
       {typeof document !== "undefined" ? createPortal(portalOverlays, document.body) : null}

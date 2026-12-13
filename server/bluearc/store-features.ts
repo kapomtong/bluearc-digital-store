@@ -84,6 +84,12 @@ const PRIVATE_MEDIA_KEYS = new Set([
   "__verifiedEmails",
   "__aiSnapshots",
   "__aiConfig",
+  "__vipTiersConfig",
+  "__flashSale",
+  "__referralConfig",
+  "__referrals",
+  "__tickets",
+  "__reviews",
 ]);
 
 export async function getAdminSettingsRaw(): Promise<{ truewalletPhone: string | null; media: JsonRecord }> {
@@ -116,6 +122,28 @@ export function sanitizePublicMedia(media: unknown): JsonRecord {
     stockCounts[key] = lines.length;
   }
   result.__stockCounts = stockCounts;
+  const flash = getFlashSaleConfig(media as JsonRecord);
+  if (flash.enabled) result.__publicFlashSale = flash;
+  const vipCfg = getVipTiersConfig(media as JsonRecord);
+  if (vipCfg.enabled) result.__publicVipTiers = vipCfg;
+  const refCfg = getReferralConfig(media as JsonRecord);
+  result.__publicReferral = { enabled: refCfg.enabled, commissionPercent: refCfg.commissionPercent, welcomeBonus: refCfg.welcomeBonus };
+  const revs = getReviews(media as JsonRecord);
+  const reviewSummary: Record<string, { avg: number; count: number; items: ReviewRecord[] }> = {};
+  for (const r of revs) {
+    if (!reviewSummary[r.productId]) reviewSummary[r.productId] = { avg: 0, count: 0, items: [] };
+    reviewSummary[r.productId].items.push(r);
+  }
+  for (const pid of Object.keys(reviewSummary)) {
+    const arr = reviewSummary[pid].items;
+    const sum = arr.reduce((s, x) => s + x.rating, 0);
+    reviewSummary[pid] = {
+      avg: Math.round((sum / arr.length) * 10) / 10,
+      count: arr.length,
+      items: arr.slice(0, 8),
+    };
+  }
+  result.__publicReviews = reviewSummary;
   return result;
 }
 
@@ -405,4 +433,169 @@ export function getAiSnapshots(media: JsonRecord): AiSnapshotRecord[] {
   const raw = media.__aiSnapshots;
   if (!Array.isArray(raw)) return [];
   return raw.filter((x): x is AiSnapshotRecord => Boolean(x && typeof x === "object" && typeof (x as AiSnapshotRecord).id === "string"));
+}
+
+export interface VipTierItem {
+  id: string;
+  name: string;
+  minSpend: number;
+  discountPercent: number;
+  freeSpinsBonus: number;
+  badgeColor: string;
+  icon: string;
+  perksNote: string;
+}
+
+export interface VipTiersConfig {
+  enabled: boolean;
+  tiers: VipTierItem[];
+}
+
+export interface FlashSaleItem {
+  productId: string;
+  discountPercent: number;
+}
+
+export interface FlashSaleConfig {
+  enabled: boolean;
+  title: string;
+  endsAt: string | null;
+  accentColor: string;
+  items: FlashSaleItem[];
+}
+
+export interface ReferralConfig {
+  enabled: boolean;
+  commissionPercent: number;
+  welcomeBonus: number;
+  note: string;
+}
+
+export interface ReferralsStore {
+  codes: Record<string, string>;
+  referredBy: Record<string, string>;
+  stats: Record<string, { count: number; totalEarned: number }>;
+}
+
+export interface SupportTicketRecord {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  userId: string;
+  email: string;
+  subject: string;
+  message: string;
+  status: "open" | "investigating" | "resolved" | "rejected";
+  adminReply: string;
+  replacementCode: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  productId: string;
+  userId: string;
+  buyerName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export const defaultVipTiers: VipTierItem[] = [
+  { id: "silver", name: "Silver Member", minSpend: 300, discountPercent: 3, freeSpinsBonus: 1, badgeColor: "#64748b", icon: "🥈", perksNote: "ลดทั้งร้าน 3% ทุกออเดอร์" },
+  { id: "gold", name: "Gold VIP", minSpend: 1000, discountPercent: 7, freeSpinsBonus: 3, badgeColor: "#f59e0b", icon: "🥇", perksNote: "ลดทั้งร้าน 7% + สิทธิ์พิเศษ" },
+  { id: "diamond", name: "Diamond Elite", minSpend: 3000, discountPercent: 12, freeSpinsBonus: 5, badgeColor: "#0ea5e9", icon: "💎", perksNote: "ลดทั้งร้าน 12% สูงสุด" },
+];
+
+export function getVipTiersConfig(media: JsonRecord): VipTiersConfig {
+  const raw = media.__vipTiersConfig;
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonRecord : {};
+  const tiersRaw = Array.isArray(obj.tiers) ? obj.tiers : defaultVipTiers;
+  const tiers: VipTierItem[] = tiersRaw
+    .filter((t): t is JsonRecord => Boolean(t && typeof t === "object"))
+    .map((t, idx) => ({
+      id: typeof t.id === "string" && t.id ? t.id : `tier-${idx + 1}`,
+      name: typeof t.name === "string" && t.name ? t.name : `VIP ${idx + 1}`,
+      minSpend: Math.max(0, Number(t.minSpend ?? 0)),
+      discountPercent: Math.max(0, Math.min(90, Number(t.discountPercent ?? 0))),
+      freeSpinsBonus: Math.max(0, Math.floor(Number(t.freeSpinsBonus ?? 0))),
+      badgeColor: typeof t.badgeColor === "string" && /^#[0-9a-fA-F]{6}$/.test(t.badgeColor) ? t.badgeColor : "#0ea5e9",
+      icon: typeof t.icon === "string" && t.icon ? t.icon : "⭐",
+      perksNote: typeof t.perksNote === "string" ? t.perksNote : "",
+    }))
+    .sort((a, b) => a.minSpend - b.minSpend);
+  return {
+    enabled: obj.enabled === true,
+    tiers: tiers.length > 0 ? tiers : defaultVipTiers,
+  };
+}
+
+export function getFlashSaleConfig(media: JsonRecord): FlashSaleConfig {
+  const raw = media.__flashSale;
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonRecord : {};
+  const itemsRaw = Array.isArray(obj.items) ? obj.items : [];
+  const items: FlashSaleItem[] = itemsRaw
+    .filter((x): x is JsonRecord => Boolean(x && typeof x === "object" && typeof (x as JsonRecord).productId === "string"))
+    .map((x) => ({
+      productId: String(x.productId),
+      discountPercent: Math.max(1, Math.min(90, Number(x.discountPercent ?? 10))),
+    }));
+  return {
+    enabled: obj.enabled === true,
+    title: typeof obj.title === "string" && obj.title.trim() ? obj.title : "⚡ FLASH SALE ดีลเดือดจำกัดเวลา",
+    endsAt: typeof obj.endsAt === "string" && obj.endsAt.trim() ? obj.endsAt : null,
+    accentColor: typeof obj.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(obj.accentColor) ? obj.accentColor : "#f97316",
+    items,
+  };
+}
+
+export function getReferralConfig(media: JsonRecord): ReferralConfig {
+  const raw = media.__referralConfig;
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonRecord : {};
+  return {
+    enabled: obj.enabled === true,
+    commissionPercent: Math.max(0, Math.min(50, Number(obj.commissionPercent ?? 5))),
+    welcomeBonus: Math.max(0, Math.min(500, Number(obj.welcomeBonus ?? 10))),
+    note: typeof obj.note === "string" ? obj.note : "ชวนเพื่อนสมัครและกรอกโค้ด รับค่าคอมฯ เข้ากระเป๋าทุกออเดอร์",
+  };
+}
+
+export function getReferralsStore(media: JsonRecord): ReferralsStore {
+  const raw = media.__referrals;
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonRecord : {};
+  const codes: Record<string, string> = {};
+  if (obj.codes && typeof obj.codes === "object") {
+    for (const [k, v] of Object.entries(obj.codes as JsonRecord)) {
+      if (typeof v === "string") codes[k] = v;
+    }
+  }
+  const referredBy: Record<string, string> = {};
+  if (obj.referredBy && typeof obj.referredBy === "object") {
+    for (const [k, v] of Object.entries(obj.referredBy as JsonRecord)) {
+      if (typeof v === "string") referredBy[k] = v;
+    }
+  }
+  const stats: Record<string, { count: number; totalEarned: number }> = {};
+  if (obj.stats && typeof obj.stats === "object") {
+    for (const [k, v] of Object.entries(obj.stats as JsonRecord)) {
+      if (v && typeof v === "object") {
+        const s = v as JsonRecord;
+        stats[k] = { count: Number(s.count ?? 0), totalEarned: Number(s.totalEarned ?? 0) };
+      }
+    }
+  }
+  return { codes, referredBy, stats };
+}
+
+export function getTickets(media: JsonRecord): SupportTicketRecord[] {
+  const raw = media.__tickets;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((t): t is SupportTicketRecord => Boolean(t && typeof t === "object" && typeof (t as SupportTicketRecord).id === "string"));
+}
+
+export function getReviews(media: JsonRecord): ReviewRecord[] {
+  const raw = media.__reviews;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r): r is ReviewRecord => Boolean(r && typeof r === "object" && typeof (r as ReviewRecord).id === "string"));
 }

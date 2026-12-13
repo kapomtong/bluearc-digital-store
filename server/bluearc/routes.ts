@@ -51,7 +51,15 @@ import {
   getEmailOtps,
   getEmailVerifyPerk,
   getUserDiscounts,
+  getFlashSaleConfig,
+  getReferralConfig,
+  getReferralsStore,
+  getReviews,
+  getTickets,
   getVerifiedEmails,
+  getVipTiersConfig,
+  type ReviewRecord,
+  type SupportTicketRecord,
   notifyEvent,
   sanitizePublicMedia,
   saveAdminSettingsRaw,
@@ -296,11 +304,36 @@ export function registerBlueArcRoutes(app: Express) {
   app.get(`${API}/auth/me`, route(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const user = await currentUser(req, res);
-    if (!user) return void res.json({ user: null, isAdmin: false, personalDiscount: null, emailVerified: false, emailVerifyPerk: null });
+    if (!user) return void res.json({ user: null, isAdmin: false, personalDiscount: null, emailVerified: false, emailVerifyPerk: null, vipStatus: null });
     await bootstrapUser(user);
-    const settings = await getAdminSettingsRaw().catch(() => ({ truewalletPhone: null, media: {} }));
-    const vip = getUserDiscounts(settings.media)[user.id];
-    const personalDiscount = vip && vip.enabled && vip.percent > 0 ? { percent: vip.percent, note: vip.note || "" } : null;
+    const [settings, userOrders] = await Promise.all([
+      getAdminSettingsRaw().catch(() => ({ truewalletPhone: null, media: {} })),
+      rpc<Array<{ total?: number; status?: string }>>("bluearc_user_orders", { p_user_id: user.id }).catch(() => []),
+    ]);
+    const totalSpent = (Array.isArray(userOrders) ? userOrders : [])
+      .filter((o) => !["cancelled", "failed", "refunded"].includes(String(o.status || "")))
+      .reduce((s, o) => s + Number(o.total ?? 0), 0);
+    const vipCfg = getVipTiersConfig(settings.media);
+    let currentTier = null;
+    let nextTier = null;
+    if (vipCfg.enabled) {
+      for (const t of vipCfg.tiers) {
+        if (totalSpent >= t.minSpend) currentTier = t;
+        else if (!nextTier) nextTier = t;
+      }
+    }
+    const manualVip = getUserDiscounts(settings.media)[user.id];
+    const manualPct = manualVip && manualVip.enabled ? manualVip.percent : 0;
+    const tierPct = currentTier ? currentTier.discountPercent : 0;
+    const bestPct = Math.max(manualPct, tierPct);
+    const personalDiscount = bestPct > 0
+      ? { percent: bestPct, note: manualPct >= tierPct ? (manualVip?.note || "") : `สิทธิพิเศษระดับ ${currentTier?.name}` }
+      : null;
+
+    const progressPercent = nextTier
+      ? Math.min(100, Math.round(((totalSpent - (currentTier?.minSpend || 0)) / Math.max(1, nextTier.minSpend - (currentTier?.minSpend || 0))) * 100))
+      : 100;
+
     const verifiedMap = getVerifiedEmails(settings.media);
     const emailVerified = Boolean(verifiedMap[user.id]?.email?.toLowerCase() === user.email.toLowerCase());
     const perk = getEmailVerifyPerk(settings.media);
@@ -310,6 +343,14 @@ export function registerBlueArcRoutes(app: Express) {
       personalDiscount,
       emailVerified,
       emailVerifyPerk: { ...perk, summary: formatEmailVerifyPerkSummary(perk) },
+      vipStatus: {
+        enabled: vipCfg.enabled,
+        totalSpent: Math.round(totalSpent * 100) / 100,
+        currentTier,
+        nextTier,
+        progressPercent,
+        tiers: vipCfg.tiers,
+      },
     });
   }));
 
@@ -457,17 +498,42 @@ export function registerBlueArcRoutes(app: Express) {
 
     let vipDiscount = 0;
     const vipRec = getUserDiscounts(workingMedia)[user.id];
-    if (vipRec && vipRec.enabled && vipRec.percent > 0) {
+    const manualPct = vipRec && vipRec.enabled ? vipRec.percent : 0;
+    const vipCfg = getVipTiersConfig(workingMedia);
+    let tierPct = 0;
+    if (vipCfg.enabled) {
+      const userOrders = await rpc<Array<{ total?: number; status?: string }>>("bluearc_user_orders", { p_user_id: user.id }).catch(() => []);
+      const totalSpent = (Array.isArray(userOrders) ? userOrders : [])
+        .filter((o) => !["cancelled", "failed", "refunded"].includes(String(o.status || "")))
+        .reduce((s, o) => s + Number(o.total ?? 0), 0);
+      for (const t of vipCfg.tiers) {
+        if (totalSpent >= t.minSpend) tierPct = Math.max(tierPct, t.discountPercent);
+      }
+    }
+    const flashCfg = getFlashSaleConfig(workingMedia);
+    const flashActive = flashCfg.enabled && (!flashCfg.endsAt || new Date(flashCfg.endsAt).getTime() > Date.now());
+    const flashItem = flashActive ? flashCfg.items.find((it) => it.productId === productId) : undefined;
+    const flashPct = flashItem ? flashItem.discountPercent : 0;
+    const effectivePct = Math.max(manualPct, tierPct, flashPct);
+    if (effectivePct > 0) {
       const remainingPayable = Math.max(0, order.total - discountCashback);
-      vipDiscount = Math.min(remainingPayable, Math.round(((order.total * vipRec.percent) / 100) * 100) / 100);
+      vipDiscount = Math.min(remainingPayable, Math.round(((order.total * effectivePct) / 100) * 100) / 100);
       if (vipDiscount > 0) {
-        await creditWalletSafe(
-          user.id,
-          vipDiscount,
-          `คืนเงินส่วนลดพิเศษส่วนตัว ${vipRec.percent}%`,
-          "vip_discount",
-          order.id,
-        ).catch(() => { vipDiscount = 0; });
+        const label = flashPct === effectivePct ? `คืนเงิน Flash Sale ${flashPct}%` : `คืนเงินส่วนลด VIP ${effectivePct}%`;
+        await creditWalletSafe(user.id, vipDiscount, label, "vip_discount", order.id).catch(() => { vipDiscount = 0; });
+      }
+    }
+
+    const refCfg = getReferralConfig(workingMedia);
+    const refStore = getReferralsStore(workingMedia);
+    const referrerId = refStore.referredBy[user.id];
+    if (refCfg.enabled && refCfg.commissionPercent > 0 && referrerId && referrerId !== user.id) {
+      const commission = Math.round(((order.total * refCfg.commissionPercent) / 100) * 100) / 100;
+      if (commission > 0) {
+        await creditWalletSafe(referrerId, commission, `ค่าคอมมิชชันแนะนำเพื่อน (${refCfg.commissionPercent}%)`, "referral_commission", order.id).catch(() => undefined);
+        const prevStats = refStore.stats[referrerId] || { count: 0, totalEarned: 0 };
+        refStore.stats[referrerId] = { count: prevStats.count, totalEarned: Math.round((prevStats.totalEarned + commission) * 100) / 100 };
+        workingMedia = { ...workingMedia, __referrals: refStore };
       }
     }
     const totalCashback = Math.round((discountCashback + vipDiscount) * 100) / 100;
@@ -654,7 +720,7 @@ export function registerBlueArcRoutes(app: Express) {
     const incomingMedia = body.media && typeof body.media === "object" && !Array.isArray(body.media) ? body.media : {};
     const current = await getAdminSettingsRaw();
     const mergedMedia: Record<string, unknown> = { ...current.media, ...incomingMedia };
-    for (const privKey of ["__stockPools", "__codes", "__codeRedemptions", "__freeSpins", "__notifications", "__notificationConfig", "__userDiscounts", "__emailVerifyPerk", "__emailOtps", "__verifiedEmails", "__aiSnapshots", "__aiConfig"]) {
+    for (const privKey of ["__stockPools", "__codes", "__codeRedemptions", "__freeSpins", "__notifications", "__notificationConfig", "__userDiscounts", "__emailVerifyPerk", "__emailOtps", "__verifiedEmails", "__aiSnapshots", "__aiConfig", "__vipTiersConfig", "__flashSale", "__referralConfig", "__referrals", "__tickets", "__reviews"]) {
       if (current.media[privKey] !== undefined) mergedMedia[privKey] = current.media[privKey];
     }
     res.json(await saveAdminSettingsRaw(text(body.truewalletPhone, 24), mergedMedia, user.id));
@@ -1408,5 +1474,195 @@ export function registerBlueArcRoutes(app: Express) {
         categoryCount: s.categories.length,
       })),
     });
+  }));
+
+  app.get(`${API}/referral/me`, route(async (req, res) => {
+    const user = await signedInBlueArcUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    const refCfg = getReferralConfig(settings.media);
+    const refStore = getReferralsStore(settings.media);
+    let myCode = refStore.codes[user.id];
+    if (!myCode) {
+      myCode = `BA${user.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+      refStore.codes[user.id] = myCode;
+      await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __referrals: refStore }, user.id).catch(() => undefined);
+    }
+    const myStats = refStore.stats[user.id] || { count: 0, totalEarned: 0 };
+    res.json({
+      config: refCfg,
+      myCode,
+      referredBy: Boolean(refStore.referredBy[user.id]),
+      invitedCount: myStats.count,
+      totalEarned: myStats.totalEarned,
+    });
+  }));
+
+  app.post(`${API}/referral/apply`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const body = bodyObject(req.body);
+    const code = text(body.code, 40).toUpperCase();
+    if (!code) throw new BlueArcHttpError(400, "กรุณากรอกโค้ดแนะนำเพื่อน");
+    const settings = await getAdminSettingsRaw();
+    const refCfg = getReferralConfig(settings.media);
+    if (!refCfg.enabled) throw new BlueArcHttpError(400, "ระบบแนะนำเพื่อนยังไม่เปิดใช้งาน");
+    const refStore = getReferralsStore(settings.media);
+    if (refStore.referredBy[user.id]) throw new BlueArcHttpError(400, "บัญชีนี้เคยใช้โค้ดแนะนำเพื่อนไปแล้ว");
+    const ownerEntry = Object.entries(refStore.codes).find(([, c]) => c.toUpperCase() === code);
+    if (!ownerEntry) throw new BlueArcHttpError(404, "ไม่พบโค้ดแนะนำเพื่อนนี้");
+    const [referrerId] = ownerEntry;
+    if (referrerId === user.id) throw new BlueArcHttpError(400, "ไม่สามารถใช้โค้ดของตัวเองได้");
+
+    refStore.referredBy[user.id] = referrerId;
+    const prev = refStore.stats[referrerId] || { count: 0, totalEarned: 0 };
+    refStore.stats[referrerId] = { count: prev.count + 1, totalEarned: prev.totalEarned };
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __referrals: refStore }, user.id);
+
+    if (refCfg.welcomeBonus > 0) {
+      await creditWalletSafe(user.id, refCfg.welcomeBonus, `โบนัสต้อนรับจากโค้ดแนะนำเพื่อน ${code}`, "referral_welcome", user.id).catch(() => undefined);
+    }
+    res.json({ ok: true, welcomeBonus: refCfg.welcomeBonus });
+  }));
+
+  app.get(`${API}/tickets`, route(async (req, res) => {
+    const user = await signedInBlueArcUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    const all = getTickets(settings.media);
+    res.json({ tickets: all.filter((t) => t.userId === user.id) });
+  }));
+
+  app.post(`${API}/tickets`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const body = bodyObject(req.body);
+    const orderId = text(body.orderId, 80);
+    const orderNumber = text(body.orderNumber, 80);
+    const subject = text(body.subject, 120) || "แจ้งปัญหาออเดอร์";
+    const message = text(body.message, 1000);
+    if (!orderId || !message) throw new BlueArcHttpError(400, "กรุณาระบุรายละเอียดปัญหาที่พบ");
+    const settings = await getAdminSettingsRaw();
+    const tickets = getTickets(settings.media);
+    const now = new Date().toISOString();
+    const created: SupportTicketRecord = {
+      id: randomUUID(),
+      orderId,
+      orderNumber: orderNumber || orderId.slice(0, 8),
+      userId: user.id,
+      email: user.email,
+      subject,
+      message,
+      status: "open",
+      adminReply: "",
+      replacementCode: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const nextTickets = [created, ...tickets].slice(0, 200);
+    await notifyEvent(settings.truewalletPhone, { ...settings.media, __tickets: nextTickets }, user.id, {
+      category: "order",
+      title: `แจ้งเคลม/ปัญหาออเดอร์ #${created.orderNumber}`,
+      detail: `จาก ${user.email}: ${subject} — ${message.slice(0, 120)}`,
+      color: 0xf59e0b,
+    });
+    res.status(201).json({ ticket: created });
+  }));
+
+  app.post(`${API}/reviews`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const body = bodyObject(req.body);
+    const productId = text(body.productId, 80);
+    const rating = Math.max(1, Math.min(5, Math.round(Number(body.rating ?? 5))));
+    const comment = text(body.comment, 400);
+    if (!productId || !comment) throw new BlueArcHttpError(400, "กรุณาเลือกคะแนนและเขียนรีวิว");
+    const settings = await getAdminSettingsRaw();
+    const reviews = getReviews(settings.media);
+    const rawName = (user.user_metadata?.full_name as string) || user.email.split("@")[0] || "ลูกค้า";
+    const masked = rawName.length <= 3 ? `${rawName[0] || "u"}***` : `${rawName.slice(0, 3)}***`;
+    const created: ReviewRecord = {
+      id: randomUUID(),
+      productId,
+      userId: user.id,
+      buyerName: masked,
+      rating,
+      comment,
+      createdAt: new Date().toISOString(),
+    };
+    const nextReviews = [created, ...reviews].slice(0, 300);
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __reviews: nextReviews }, user.id);
+    res.status(201).json({ review: created });
+  }));
+
+  app.get(`${API}/admin/growth`, route(async (req, res) => {
+    await adminUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    res.json({
+      vipTiers: getVipTiersConfig(settings.media),
+      flashSale: getFlashSaleConfig(settings.media),
+      referral: getReferralConfig(settings.media),
+      referralStats: getReferralsStore(settings.media).stats,
+      tickets: getTickets(settings.media),
+      reviews: getReviews(settings.media),
+    });
+  }));
+
+  app.put(`${API}/admin/vip-tiers`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const settings = await getAdminSettingsRaw();
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __vipTiersConfig: body }, user.id);
+    res.json({ vipTiers: getVipTiersConfig({ __vipTiersConfig: body }) });
+  }));
+
+  app.put(`${API}/admin/flash-sale`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const settings = await getAdminSettingsRaw();
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __flashSale: body }, user.id);
+    res.json({ flashSale: getFlashSaleConfig({ __flashSale: body }) });
+  }));
+
+  app.put(`${API}/admin/referral`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const settings = await getAdminSettingsRaw();
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __referralConfig: body }, user.id);
+    res.json({ referral: getReferralConfig({ __referralConfig: body }) });
+  }));
+
+  app.patch(`${API}/admin/tickets/:id`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const id = text(req.params.id, 80);
+    const body = bodyObject(req.body);
+    const settings = await getAdminSettingsRaw();
+    const tickets = getTickets(settings.media);
+    const status = (["open", "investigating", "resolved", "rejected"].includes(String(body.status)) ? String(body.status) : "resolved") as SupportTicketRecord["status"];
+    const nextTickets = tickets.map((t) =>
+      t.id === id
+        ? {
+            ...t,
+            status,
+            adminReply: body.adminReply !== undefined ? text(body.adminReply, 1000) : t.adminReply,
+            replacementCode: body.replacementCode !== undefined ? text(body.replacementCode, 1000) : t.replacementCode,
+            updatedAt: new Date().toISOString(),
+          }
+        : t
+    );
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __tickets: nextTickets }, user.id);
+    res.json({ tickets: nextTickets });
+  }));
+
+  app.delete(`${API}/admin/reviews/:id`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const id = text(req.params.id, 80);
+    const settings = await getAdminSettingsRaw();
+    const nextReviews = getReviews(settings.media).filter((r) => r.id !== id);
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __reviews: nextReviews }, user.id);
+    res.json({ reviews: nextReviews });
   }));
 }

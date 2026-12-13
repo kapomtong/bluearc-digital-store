@@ -10,16 +10,18 @@ import { ProductManager } from "@/components/admin/ProductManager";
 import { ImageCropper, type ImageCropperPreset, type ImageCropperResult } from "@/components/admin/ImageCropper";
 import { bluearcApi, type AdminAuditEntry, type AdminMember, type AdminSettings, type AdminSummary, type AdminTopup, type BlueArcOrder } from "@/lib/bluearc-api";
 import { parseMiniGamesConfig, parseStoreContact, type AdminMiniGame, type AdminMiniGamesConfig } from "@/lib/store-config";
-import { Bell, Layers, Palette, Plus, Trash2 } from "lucide-react";
+import { Bell, Layers, Palette, Plus, Sparkles, Trash2 } from "lucide-react";
 import { ImageUploadInput } from "@/components/admin/ImageUploadInput";
 import { FinanceAndCodesPanel, NotificationsPanel, StockManagerPanel, ThemeStudioPanel, UsersAndDiscountsPanel } from "@/components/admin/AdminExtraPanels";
 import { AiAssistantPanel } from "@/components/admin/AiAssistantPanel";
+import { GrowthAndSupportPanel } from "@/components/admin/GrowthAndSupportPanel";
 import type { BlueArcProduct } from "@/lib/bluearc-api";
 
-type Section = "overview" | "assistant" | "orders" | "products" | "stock" | "wallet" | "notifications" | "theme" | "mini-games" | "members" | "settings" | "media" | "audit" | "integrations" | "game-topup";
+type Section = "overview" | "assistant" | "growth" | "orders" | "products" | "stock" | "wallet" | "notifications" | "theme" | "mini-games" | "members" | "settings" | "media" | "audit" | "integrations" | "game-topup";
 const nav: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "ภาพรวม", icon: LayoutDashboard },
   { id: "assistant", label: "ผู้ช่วย", icon: Bot },
+  { id: "growth", label: "โปรโมชัน & เคลม", icon: Sparkles },
   { id: "orders", label: "คำสั่งซื้อ", icon: ShoppingCart },
   { id: "products", label: "สินค้าและหมวดหมู่", icon: Package },
   { id: "stock", label: "จัดการสต็อก", icon: Layers },
@@ -198,6 +200,7 @@ export default function Admin() {
         {loading && <LoadingPanel />}
         {!loading && !loadError && section === "overview" && <Overview summary={summary} />}
         {section === "assistant" && <AiAssistantPanel onStoreMutated={refresh} notify={notify} />}
+        {section === "growth" && <GrowthAndSupportPanel products={products} />}
         {!loading && !loadError && section === "orders" && <OrdersPanel orders={filteredOrders} query={query} setQuery={setQuery} notify={notify} onUpdated={refresh} />}
         {section === "products" && <ProductManager notify={notify} />}
         {!loading && !loadError && section === "stock" && settings && <StockManagerPanel products={adminProducts} settings={settings} notify={notify} />}
@@ -219,7 +222,7 @@ export default function Admin() {
 
 function headingDescription(section: Section) {
   const descriptions: Record<Section, string> = {
-    overview: "ภาพรวมยอดขาย ออเดอร์ และสมาชิกของร้าน", assistant: "ผู้ช่วย AI จัดการสินค้า สต็อก หมวดหมู่ ธีม โค้ด และย้อนเวลาได้ทันที", stock: "เพิ่มหรือนำเข้าสต็อกทีละบรรทัด (เช่น ไอดีxxx รหัส:xxx) สำหรับส่งอัตโนมัติ", notifications: "ตั้งค่า Discord Webhook และดูแจ้งเตือนล่าสุดของร้าน", theme: "ปรับแต่งสี โลโก้ ชื่อร้าน แบนเนอร์ และข้อความบนหน้าร้านได้ทั้งหมด", orders: "ตรวจสอบสถานะและบันทึกหมายเหตุการดำเนินการ", products: "จัดการสินค้าหมวดหมู่ ราคา สต็อก และภาพ", wallet: "ตรวจสอบรายการ TrueMoney และผลที่ยืนยันจากผู้ให้บริการ", members: "จัดการโปรไฟล์ เปลี่ยนชื่อ เปลี่ยนรหัสผ่าน แก้ไขยอดเงิน และตั้งส่วนลดทั้งร้านเฉพาะบุคคล", settings: "ตั้งค่าเบอร์รับ TrueMoney โดยไม่เปิดเผย secret", media: "ครอปและบันทึกภาพผ่านคลัง Supabase Storage", audit: "ประวัติการเปลี่ยนแปลงจาก Admin API", integrations: "สถานะที่ทราบจากค่าตั้งค่าและความสามารถของ API", "game-topup": "สถานะบริการเติมเกม", "mini-games": "สร้างและจัดการมินิเกม พร้อมตั้งค่ารางวัลและอัตราการออกสำหรับแสดงในหมวดหมู่หน้าร้าน",
+    overview: "ภาพรวมยอดขาย ออเดอร์ และสมาชิกของร้าน", assistant: "ผู้ช่วย AI จัดการสินค้า สต็อก หมวดหมู่ ธีม โค้ด และย้อนเวลาได้ทันที", growth: "ตั้งค่าระดับ VIP, Flash Sale นับถอยหลัง, ชวนเพื่อนรับค่าคอมฯ, เคลมออเดอร์ และรีวิวสินค้า", stock: "เพิ่มหรือนำเข้าสต็อกทีละบรรทัด (เช่น ไอดีxxx รหัส:xxx) สำหรับส่งอัตโนมัติ", notifications: "ตั้งค่า Discord Webhook และดูแจ้งเตือนล่าสุดของร้าน", theme: "ปรับแต่งสี โลโก้ ชื่อร้าน แบนเนอร์ และข้อความบนหน้าร้านได้ทั้งหมด", orders: "ตรวจสอบสถานะและบันทึกหมายเหตุการดำเนินการ", products: "จัดการสินค้าหมวดหมู่ ราคา สต็อก และภาพ", wallet: "ตรวจสอบรายการ TrueMoney และผลที่ยืนยันจากผู้ให้บริการ", members: "จัดการโปรไฟล์ เปลี่ยนชื่อ เปลี่ยนรหัสผ่าน แก้ไขยอดเงิน และตั้งส่วนลดทั้งร้านเฉพาะบุคคล", settings: "ตั้งค่าเบอร์รับ TrueMoney โดยไม่เปิดเผย secret", media: "ครอปและบันทึกภาพผ่านคลัง Supabase Storage", audit: "ประวัติการเปลี่ยนแปลงจาก Admin API", integrations: "สถานะที่ทราบจากค่าตั้งค่าและความสามารถของ API", "game-topup": "สถานะบริการเติมเกม", "mini-games": "สร้างและจัดการมินิเกม พร้อมตั้งค่ารางวัลและอัตราการออกสำหรับแสดงในหมวดหมู่หน้าร้าน",
   };
   return descriptions[section];
 }

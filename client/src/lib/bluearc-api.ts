@@ -134,6 +134,84 @@ export interface AiSnapshotSummary {
   categoryCount?: number;
 }
 
+export interface VipTierItem {
+  id: string;
+  name: string;
+  minSpend: number;
+  discountPercent: number;
+  freeSpinsBonus: number;
+  badgeColor: string;
+  icon: string;
+  perksNote: string;
+}
+
+export interface VipTiersConfig {
+  enabled: boolean;
+  tiers: VipTierItem[];
+}
+
+export interface UserVipStatus {
+  enabled: boolean;
+  totalSpent: number;
+  currentTier: VipTierItem | null;
+  nextTier: VipTierItem | null;
+  progressPercent: number;
+  tiers: VipTierItem[];
+}
+
+export interface FlashSaleItem {
+  productId: string;
+  discountPercent: number;
+}
+
+export interface FlashSaleConfig {
+  enabled: boolean;
+  title: string;
+  endsAt: string | null;
+  accentColor: string;
+  items: FlashSaleItem[];
+}
+
+export interface ReferralConfig {
+  enabled: boolean;
+  commissionPercent: number;
+  welcomeBonus: number;
+  note: string;
+}
+
+export interface ReferralMeView {
+  config: ReferralConfig;
+  myCode: string;
+  referredBy: boolean;
+  invitedCount: number;
+  totalEarned: number;
+}
+
+export interface SupportTicketRecord {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  userId: string;
+  email: string;
+  subject: string;
+  message: string;
+  status: "open" | "investigating" | "resolved" | "rejected";
+  adminReply: string;
+  replacementCode: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  productId: string;
+  userId: string;
+  buyerName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
 export interface AiAssistantConfigView {
   model: string;
   baseUrl: string;
@@ -287,7 +365,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const bluearcApi = {
-  getMe: () => request<{ user: BlueArcUser | null; isAdmin: boolean; personalDiscount?: PersonalDiscount | null; emailVerified?: boolean; emailVerifyPerk?: EmailVerifyPerk | null }>("/auth/me"),
+  getMe: () => request<{ user: BlueArcUser | null; isAdmin: boolean; personalDiscount?: PersonalDiscount | null; emailVerified?: boolean; emailVerifyPerk?: EmailVerifyPerk | null; vipStatus?: UserVipStatus | null }>("/auth/me"),
   updateProfile: (input: { displayName?: string; email?: string; currentPassword?: string; newPassword?: string }) => request<{ user: BlueArcUser }>("/auth/profile", { method: "PATCH", body: JSON.stringify(input) }),
   sendEmailOtp: () => request<{ sent: boolean; provider: string; expiresAt: string; previewOtp?: string; previewHtml?: string; message: string }>("/auth/email-otp/send", { method: "POST", body: "{}" }),
   verifyEmailOtp: (otp: string) => request<{ verified: boolean; grantedSummary?: string; emailVerified: boolean }>("/auth/email-otp/verify", { method: "POST", body: JSON.stringify({ otp }) }),
@@ -307,6 +385,11 @@ export const bluearcApi = {
   getMiniGameStatus: () => request<{ freeSpins: number }>("/minigames/status"),
   playMiniGame: (gameId: string) => request<MiniGamePlayResult>("/minigames/play", { method: "POST", body: JSON.stringify({ gameId }) }),
   topUpTrueMoney: (giftLink: string, requestKey: string) => request<{ status: "success" | "processing" | "unknown"; amount?: number; balance?: number; reused?: boolean; message?: string }>("/wallet/truewallet", { method: "POST", body: JSON.stringify({ giftLink, requestKey }) }),
+  getReferralMe: () => request<ReferralMeView>("/referral/me"),
+  applyReferralCode: (code: string) => request<{ ok: boolean; welcomeBonus: number }>("/referral/apply", { method: "POST", body: JSON.stringify({ code }) }),
+  getTickets: () => request<{ tickets: SupportTicketRecord[] }>("/tickets"),
+  createTicket: (input: { orderId: string; orderNumber: string; subject: string; message: string }) => request<{ ticket: SupportTicketRecord }>("/tickets", { method: "POST", body: JSON.stringify(input) }),
+  createReview: (input: { productId: string; rating: number; comment: string }) => request<{ review: ReviewRecord }>("/reviews", { method: "POST", body: JSON.stringify(input) }),
   admin: {
     summary: () => request<AdminSummary>("/admin/summary"),
     products: () => request<BlueArcProduct[]>("/admin/products"),
@@ -352,5 +435,11 @@ export const bluearcApi = {
     aiChat: (messages: Array<{ role: "user" | "assistant"; content: string }>) => request<{ reply: string; actionsTaken: AiActionLog[]; snapshot: AiSnapshotSummary | null }>("/admin/ai/chat", { method: "POST", body: JSON.stringify({ messages }) }),
     aiCreateSnapshot: (summary?: string) => request<{ snapshot: AiSnapshotSummary }>("/admin/ai/snapshot", { method: "POST", body: JSON.stringify({ summary }) }),
     aiRollback: (snapshotId: string) => request<{ ok: boolean; restoredSummary: string; snapshots: AiSnapshotSummary[] }>(`/admin/ai/rollback/${encodeURIComponent(snapshotId)}`, { method: "POST", body: "{}" }),
+    growth: () => request<{ vipTiers: VipTiersConfig; flashSale: FlashSaleConfig; referral: ReferralConfig; referralStats: Record<string, { count: number; totalEarned: number }>; tickets: SupportTicketRecord[]; reviews: ReviewRecord[] }>("/admin/growth"),
+    saveVipTiers: (cfg: VipTiersConfig) => request<{ vipTiers: VipTiersConfig }>("/admin/vip-tiers", { method: "PUT", body: JSON.stringify(cfg) }),
+    saveFlashSale: (cfg: FlashSaleConfig) => request<{ flashSale: FlashSaleConfig }>("/admin/flash-sale", { method: "PUT", body: JSON.stringify(cfg) }),
+    saveReferral: (cfg: ReferralConfig) => request<{ referral: ReferralConfig }>("/admin/referral", { method: "PUT", body: JSON.stringify(cfg) }),
+    updateTicket: (id: string, body: { status: SupportTicketRecord["status"]; adminReply?: string; replacementCode?: string }) => request<{ tickets: SupportTicketRecord[] }>(`/admin/tickets/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+    deleteReview: (id: string) => request<{ reviews: ReviewRecord[] }>(`/admin/reviews/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
   },
 };

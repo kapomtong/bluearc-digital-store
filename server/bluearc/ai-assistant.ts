@@ -9,12 +9,17 @@ import {
   getAiSnapshots,
   getCodes,
   getEmailVerifyPerk,
+  getFlashSaleConfig,
+  getReferralConfig,
   getStockPools,
+  getTickets,
   getUserDiscounts,
+  getVipTiersConfig,
   saveAdminSettingsRaw,
   type AiSnapshotRecord,
   type JsonRecord,
   type PromoCodeRecord,
+  type SupportTicketRecord,
 } from "./store-features.js";
 
 interface ChatMessageInput {
@@ -55,6 +60,10 @@ const MUTATING_TOOLS = new Set([
   "manage_minigames",
   "manage_members",
   "update_email_verify_perk",
+  "manage_vip_tiers",
+  "manage_flash_sale",
+  "manage_referral_config",
+  "manage_tickets",
 ]);
 
 const AI_TOOLS = [
@@ -285,6 +294,101 @@ const AI_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "manage_vip_tiers",
+      description: "ดูหรือตั้งค่าระบบระดับสมาชิก VIP อัตโนมัติ (Silver/Gold/Diamond หรือกำหนดเอง ตามยอดซื้อสะสม ส่วนลดทั้งร้าน และโบนัสหมุนฟรี)",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["get", "save"] },
+          enabled: { type: "boolean" },
+          tiers: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                name: { type: "string" },
+                minSpend: { type: "number" },
+                discountPercent: { type: "number" },
+                freeSpinsBonus: { type: "number" },
+                badgeColor: { type: "string" },
+                icon: { type: "string" },
+                perksNote: { type: "string" },
+              },
+            },
+          },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "manage_flash_sale",
+      description: "ดูหรือตั้งค่าโปรโมชัน Flash Sale นับถอยหลัง พร้อมกำหนดเวลาสิ้นสุด สีธีม และสินค้าที่ร่วมรายการลด %",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["get", "save"] },
+          enabled: { type: "boolean" },
+          title: { type: "string" },
+          endsAt: { type: "string", description: "ISO timestamp เช่น 2026-12-31T23:59:00+07:00" },
+          accentColor: { type: "string" },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                productId: { type: "string" },
+                discountPercent: { type: "number" },
+              },
+            },
+          },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "manage_referral_config",
+      description: "ดูหรือตั้งค่าระบบชวนเพื่อนรับค่าคอมมิชชัน (% เข้ากระเป๋าผู้แนะนำ + โบนัสต้อนรับเพื่อนใหม่)",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["get", "save"] },
+          enabled: { type: "boolean" },
+          commissionPercent: { type: "number" },
+          welcomeBonus: { type: "number" },
+          note: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "manage_tickets",
+      description: "ดูรายการแจ้งเคลม/ปัญหาออเดอร์จากลูกค้า หรืออัปเดตสถานะ ตอบกลับ และแนบโค้ดชดเชย",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["list", "reply"] },
+          ticketId: { type: "string" },
+          status: { type: "string", enum: ["open", "investigating", "resolved", "rejected"] },
+          adminReply: { type: "string" },
+          replacementCode: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
 ];
 
 function cloneMediaWithoutSnapshots(media: JsonRecord): JsonRecord {
@@ -372,7 +476,8 @@ async function executeTool(
   snapshotRef: { created: AiSnapshotRecord | null },
   actionsTaken: AiActionLog[],
 ): Promise<unknown> {
-  const isMutating = MUTATING_TOOLS.has(name);
+  const isReadOnlyAction = args.action === "get" || args.action === "list";
+  const isMutating = MUTATING_TOOLS.has(name) && !isReadOnlyAction;
   if (isMutating && !snapshotRef.created) {
     snapshotRef.created = await createStoreSnapshot(`ก่อน AI ทำงาน: ${name}`, actorId);
   }
@@ -623,6 +728,88 @@ async function executeTool(
     await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailVerifyPerk: perk }, actorId);
     actionsTaken.push({ tool: name, summary: "ตั้งค่ารางวัลยืนยันอีเมล OTP", mutated: true });
     return perk;
+  }
+
+  if (name === "manage_vip_tiers") {
+    const settings = await getAdminSettingsRaw();
+    if (args.action === "get") {
+      actionsTaken.push({ tool: name, summary: "ดูการตั้งค่าระดับสมาชิก VIP", mutated: false });
+      return getVipTiersConfig(settings.media);
+    }
+    const current = getVipTiersConfig(settings.media);
+    const nextCfg = {
+      enabled: args.enabled !== undefined ? Boolean(args.enabled) : current.enabled,
+      tiers: Array.isArray(args.tiers) ? args.tiers : current.tiers,
+    };
+    const normalized = getVipTiersConfig({ __vipTiersConfig: nextCfg });
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __vipTiersConfig: normalized }, actorId);
+    actionsTaken.push({ tool: name, summary: `ตั้งค่าระดับ VIP (${normalized.enabled ? "เปิดใช้งาน" : "ปิด"})`, mutated: true });
+    return normalized;
+  }
+
+  if (name === "manage_flash_sale") {
+    const settings = await getAdminSettingsRaw();
+    if (args.action === "get") {
+      actionsTaken.push({ tool: name, summary: "ดูการตั้งค่า Flash Sale", mutated: false });
+      return getFlashSaleConfig(settings.media);
+    }
+    const current = getFlashSaleConfig(settings.media);
+    const nextCfg = {
+      enabled: args.enabled !== undefined ? Boolean(args.enabled) : current.enabled,
+      title: args.title !== undefined ? String(args.title) : current.title,
+      endsAt: args.endsAt !== undefined ? String(args.endsAt) : current.endsAt,
+      accentColor: args.accentColor !== undefined ? String(args.accentColor) : current.accentColor,
+      items: Array.isArray(args.items) ? args.items : current.items,
+    };
+    const normalized = getFlashSaleConfig({ __flashSale: nextCfg });
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __flashSale: normalized }, actorId);
+    actionsTaken.push({ tool: name, summary: `อัปเดต Flash Sale (${normalized.enabled ? "เปิดใช้งาน" : "ปิด"}, ${normalized.items.length} สินค้า)`, mutated: true });
+    return normalized;
+  }
+
+  if (name === "manage_referral_config") {
+    const settings = await getAdminSettingsRaw();
+    if (args.action === "get") {
+      actionsTaken.push({ tool: name, summary: "ดูการตั้งค่าระบบชวนเพื่อน", mutated: false });
+      return getReferralConfig(settings.media);
+    }
+    const current = getReferralConfig(settings.media);
+    const nextCfg = {
+      enabled: args.enabled !== undefined ? Boolean(args.enabled) : current.enabled,
+      commissionPercent: args.commissionPercent !== undefined ? Number(args.commissionPercent) : current.commissionPercent,
+      welcomeBonus: args.welcomeBonus !== undefined ? Number(args.welcomeBonus) : current.welcomeBonus,
+      note: args.note !== undefined ? String(args.note) : current.note,
+    };
+    const normalized = getReferralConfig({ __referralConfig: nextCfg });
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __referralConfig: normalized }, actorId);
+    actionsTaken.push({ tool: name, summary: `อัปเดตระบบชวนเพื่อน (ค่าคอมฯ ${normalized.commissionPercent}%)`, mutated: true });
+    return normalized;
+  }
+
+  if (name === "manage_tickets") {
+    const settings = await getAdminSettingsRaw();
+    const tickets = getTickets(settings.media);
+    if (args.action === "list") {
+      actionsTaken.push({ tool: name, summary: `ดูรายการแจ้งเคลม (${tickets.length} รายการ)`, mutated: false });
+      return tickets;
+    }
+    const tid = String(args.ticketId || "");
+    if (!tid) throw new BlueArcHttpError(400, "ต้องระบุ ticketId");
+    const status = (["open", "investigating", "resolved", "rejected"].includes(String(args.status)) ? String(args.status) : "resolved") as SupportTicketRecord["status"];
+    const nextTickets = tickets.map((t) =>
+      t.id === tid
+        ? {
+            ...t,
+            status,
+            adminReply: args.adminReply !== undefined ? String(args.adminReply) : t.adminReply,
+            replacementCode: args.replacementCode !== undefined ? String(args.replacementCode) : t.replacementCode,
+            updatedAt: new Date().toISOString(),
+          }
+        : t
+    );
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __tickets: nextTickets }, actorId);
+    actionsTaken.push({ tool: name, summary: `อัปเดตเคสเคลม ${tid.slice(0, 8)} (${status})`, mutated: true });
+    return nextTickets.find((t) => t.id === tid) || { ok: true };
   }
 
   throw new BlueArcHttpError(400, `ไม่พบเครื่องมือ ${name}`);
