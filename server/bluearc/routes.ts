@@ -19,7 +19,7 @@ import {
   signOut,
   signUp,
   type SupabaseUser,
-} from "./supabase";
+} from "./supabase.js";
 import {
   isUuid,
   hasAtMostTwoDecimalPlaces,
@@ -29,8 +29,8 @@ import {
   sanitizeProviderMessage,
   validateGiftLink,
   validateMediaDimensions,
-} from "./validation";
-import { submitTrueMoneyGift } from "./truemoney";
+} from "./validation.js";
+import { submitTrueMoneyGift } from "./truemoney.js";
 
 const API = "/api/bluearc";
 const MEDIA_BUCKET = "bluearc-media";

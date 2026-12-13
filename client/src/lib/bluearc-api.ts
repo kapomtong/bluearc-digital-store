@@ -145,7 +145,7 @@ let csrfToken: string | null = null;
 async function readPayload<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => ({})) as ApiErrorBody;
   if (!response.ok) {
-    const message = typeof payload.error === "string" ? payload.error : "ระบบไม่สามารถดำเนินการได้ กรุณาลองใหม่";
+    const message = typeof payload.error === "string" ? payload.error : `ระบบไม่สามารถดำเนินการได้ (HTTP ${response.status})`;
     throw new BlueArcApiError(message, response.status, typeof payload.code === "string" ? payload.code : undefined, payload);
   }
   return payload as T;
