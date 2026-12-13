@@ -23,6 +23,8 @@ import {
 import { sound } from "@/lib/sound";
 import type { CartItem, Product, View } from "@/types/store";
 
+type PersonalDiscount = { percent: number; note?: string };
+
 function money(value: number) {
   return new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }

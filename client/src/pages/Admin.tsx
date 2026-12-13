@@ -572,11 +572,11 @@ function MiniGamesAdminPanel({ settings, onSaved, onError }: { settings: AdminSe
 const mediaPresets: { key: ImageCropperPreset; label: string; ratio: string; where: string }[] = [
   { key: "logo", label: "โลโก้ร้าน", ratio: "1:1 (512×512 px)", where: "แสดงที่มุมซ้ายบนของแถบเมนูร้าน และหน้าเข้าสู่ระบบ" },
   { key: "hero_slider", label: "ภาพสไลด์หน้าแรก", ratio: "4:1 (2000×500 px)", where: "แบนเนอร์ใหญ่ด้านบนสุดของหน้าแรกหน้าร้าน" },
-  { key: "desktop_bg", label: "พื้นหลังหลัก (คอมพิวเตอร์)", ratio: "16:9 (1920×1080 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบนหน้าจอคอมพิวเตอร์" },
-  { key: "tablet_bg", label: "พื้นหลังหลัก (แท็บเล็ต)", ratio: "3:4 (1024×1366 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบน iPad / Tablet" },
-  { key: "mobile_bg", label: "พื้นหลังหลัก (มือถือ)", ratio: "9:16 (1080×1920 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบนโทรศัพท์มือถือ" },
-  { key: "side_banner", label: "ประกาศด้านข้าง", ratio: "1:2 (500×1000 px)", where: "แบนเนอร์แนวตั้งสำหรับประกาศโปรโมชันด้านข้าง" },
-  { key: "help_banner", label: "ปุ่มช่วยเหลือ / ติดต่อแอดมิน", ratio: "2:1 (1000×500 px)", where: "ภาพปุ่มช่วยเหลือและช่องทางติดต่อผู้ดูแล" },
+  { key: "desktop_background", label: "พื้นหลังหลัก (คอมพิวเตอร์)", ratio: "16:9 (1920×1080 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบนหน้าจอคอมพิวเตอร์" },
+  { key: "tablet_background", label: "พื้นหลังหลัก (แท็บเล็ต)", ratio: "3:4 (1024×1366 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบน iPad / Tablet" },
+  { key: "mobile_background", label: "พื้นหลังหลัก (มือถือ)", ratio: "9:16 (1080×1920 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบนโทรศัพท์มือถือ" },
+  { key: "side_announcement", label: "ประกาศด้านข้าง", ratio: "1:2 (500×1000 px)", where: "แบนเนอร์แนวตั้งสำหรับประกาศโปรโมชันด้านข้าง" },
+  { key: "help_button", label: "ปุ่มช่วยเหลือ / ติดต่อแอดมิน", ratio: "2:1 (1000×500 px)", where: "ภาพปุ่มช่วยเหลือและช่องทางติดต่อผู้ดูแล" },
   { key: "category_banner", label: "แบนเนอร์หมวดหมู่สินค้า", ratio: "164:45 (1640×450 px)", where: "แบนเนอร์หัวข้อด้านบนเมื่อลูกค้ากดเลือกหมวดหมู่" },
 ];
 
@@ -587,10 +587,10 @@ function MediaStudio({ settings, onSaved, notify }: { settings: AdminSettings; o
 
   const activeSlot = mediaPresets.find((p) => p.key === preset) || mediaPresets[0];
 
-  const handleCrop = async (result: { dataUrl: string; dimensions: { width: number; height: number }; crop: { x: number; y: number; width: number; height: number } }) => {
+  const handleCrop = async (result: ImageCropperResult) => {
     setBusy(true);
     try {
-      const uploaded = await bluearcApi.admin.uploadAsset({ slot: preset, preset, dataUrl: result.dataUrl, dimensions: result.dimensions, crop: result.crop });
+      const uploaded = await bluearcApi.admin.uploadAsset({ slot: preset, preset, dataUrl: result.dataUrl, dimensions: { width: result.width, height: result.height }, crop: result.crop });
       const saved = await bluearcApi.admin.saveSettings({ media: { ...settings.media, [preset]: uploaded.asset.url } });
       onSaved(saved);
       setFile(null);

@@ -44,6 +44,7 @@ import {
   type StoreMenuItemConfig,
   type StoreThemeConfig,
 } from "@/lib/store-config";
+import { ImageUploadInput } from "@/components/admin/ImageUploadInput";
 
 const money = (value: number | null | undefined) =>
   `฿${Number(value ?? 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -54,6 +55,22 @@ const dateTime = (value: string) => {
 };
 
 const errMsg = (cause: unknown) => (cause instanceof Error ? cause.message : "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง");
+
+type SelectOption = { value: string; label: string; group?: string; badge?: string; hint?: string };
+
+function CustomSelect({ value, onChange, options, title }: {
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  title?: string;
+  searchable?: boolean;
+}) {
+  return <select aria-label={title} value={value} onChange={(event) => onChange(event.target.value)}>
+    {options.map((option) => <option key={option.value} value={option.value}>
+      {option.group ? `${option.group}: ` : ""}{option.label}{option.badge ? ` (${option.badge})` : ""}
+    </option>)}
+  </select>;
+}
 
 export function StockManagerPanel({
   products,
