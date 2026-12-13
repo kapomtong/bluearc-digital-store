@@ -115,7 +115,7 @@ export default function Admin() {
   const refresh = () => setReloadVersion((current) => current + 1);
 
   if (auth === "checking") return <Gate title="กำลังตรวจสอบสิทธิ์" detail="กำลังยืนยันบัญชีและสิทธิ์ผู้ดูแลกับระบบ" busy />;
-  if (auth === "unauthenticated") return <Gate title="กรุณาเข้าสู่ระบบ" detail="ต้องเข้าสู่ระบบก่อนจึงจะเปิดหลังบ้านได้" action={<Link href="/" className="admin-export-btn"><LogIn size={15} /> กลับหน้าร้านเพื่อเข้าสู่ระบบ</Link>} />;
+  if (auth === "unauthenticated") return <Gate title="กรุณาเข้าสู่ระบบ" detail="ต้องเข้าสู่ระบบก่อนจึงจะเปิดหลังบ้านได้" action={<Link href="/login" className="admin-export-btn"><LogIn size={15} /> ไปหน้าเข้าสู่ระบบ</Link>} />;
   if (auth === "denied") return <Gate title="ไม่มีสิทธิ์เข้าถึง" detail="บัญชีนี้ไม่ได้รับอนุญาตให้ใช้งานหลังบ้าน การอนุญาตถูกตรวจสอบจากเซิร์ฟเวอร์" />;
   if (auth === "error") return <Gate title="ตรวจสอบบัญชีไม่สำเร็จ" detail="ไม่สามารถยืนยันตัวตนกับระบบได้ จึงยังไม่โหลดข้อมูลผู้ดูแล" action={<button className="admin-export-btn" onClick={() => void retryAuth()}><RefreshCw size={14} /> ลองอีกครั้ง</button>} />;
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDownLeft, ArrowRight, BadgeCheck, Check, ChevronDown, CircleHelp, Clock3,
@@ -45,67 +45,6 @@ function Brand() {
   return <span className="brand-lockup"><span className="brand-symbol"><span /></span><span>Blue<span className="brand-blue">Arc</span></span></span>;
 }
 
-function AuthModal({ mode, onClose, onSwitch, onAuthenticated, notify }: {
-  mode: "login" | "signup";
-  onClose: () => void;
-  onSwitch: (mode: "login" | "signup") => void;
-  onAuthenticated: (user: BlueArcUser, isAdmin: boolean) => void;
-  notify: (message: string) => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      if (mode === "signup") {
-        const result = await bluearcApi.signUp(email.trim(), password, displayName.trim());
-        if (result.user) {
-          onAuthenticated(result.user, false);
-          onClose();
-          notify("สร้างบัญชี BlueArc แล้ว");
-        } else {
-          setError(result.message || "สมัครสมาชิกแล้ว กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ");
-        }
-      } else {
-        const result = await bluearcApi.signIn(email.trim(), password);
-        onAuthenticated(result.user, result.isAdmin);
-        onClose();
-        notify("เข้าสู่ระบบแล้ว");
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "ไม่สามารถเข้าสู่ระบบได้");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return <div className="auth-modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <motion.section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" initial={{ opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}>
-      <button className="icon-button auth-close" onClick={onClose} aria-label="ปิด"><X size={18} /></button>
-      <span className="auth-icon"><LockKeyhole size={21} /></span>
-      <span className="section-eyebrow">BLUEARC ACCOUNT</span>
-      <h2 id="auth-title">{mode === "login" ? "เข้าสู่ระบบสมาชิก" : "สร้างบัญชีสมาชิก"}</h2>
-      <p>บัญชีและประวัติ Wallet จะผูกกับ Supabase Auth ของคุณ</p>
-      <form onSubmit={submit}>
-        {mode === "signup" && <label className="field-label">ชื่อที่แสดง<input required maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" /></label>}
-        <label className="field-label">อีเมล<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-        <label className="field-label">รหัสผ่าน<input required type="password" minLength={8} maxLength={128} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-        {error && <p className="auth-error" role="alert">{error}</p>}
-        <button type="submit" className="primary-button form-submit" disabled={busy}>{busy ? "กำลังตรวจสอบ…" : mode === "login" ? "เข้าสู่ระบบ" : "สมัครสมาชิก"} <ArrowRight size={16} /></button>
-      </form>
-      <button className="auth-switch" onClick={() => onSwitch(mode === "login" ? "signup" : "login")}>
-        {mode === "login" ? "ยังไม่มีบัญชี? สมัครสมาชิก" : "มีบัญชีอยู่แล้ว? เข้าสู่ระบบ"}
-      </button>
-    </motion.section>
-  </div>;
-}
-
 function OrderProductLabel({ order }: { order: BlueArcOrder }) {
   const item = order.items?.[0];
   return <div className="order-product-cell"><span className="order-product-icon">{item?.sku?.slice(0, 1) || "◆"}</span><div><b>{item?.title || "สินค้าในคำสั่งซื้อ"}</b><small>{item ? `จำนวน ${item.quantity}` : order.fulfillmentNote || "รอผู้ดูแลดำเนินการ"}</small></div></div>;
@@ -130,7 +69,7 @@ export default function Home() {
   const [accountLoading, setAccountLoading] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountRefresh, setAccountRefresh] = useState(0);
-  const [authMode, setAuthMode] = useState<"login" | "signup" | null>(null);
+  const [, setLocation] = useLocation();
   const [selectedOrder, setSelectedOrder] = useState<BlueArcOrder | null>(null);
   const [checkoutProduct, setCheckoutProduct] = useState<Product | null>(null);
   const [checkoutQty, setCheckoutQty] = useState(1);
@@ -146,7 +85,10 @@ export default function Home() {
   useEffect(() => {
     let alive = true;
     setCatalogLoading(true);
-    Promise.all([bluearcApi.getCatalog(), bluearcApi.getMe()]).then(([nextCatalog, account]) => {
+    Promise.all([
+      bluearcApi.getCatalog(),
+      bluearcApi.getMe().catch(() => ({ user: null, isAdmin: false })),
+    ]).then(([nextCatalog, account]) => {
       if (!alive) return;
       setCatalog(nextCatalog);
       setUser(account.user);
@@ -283,7 +225,7 @@ export default function Home() {
 
   const submitGift = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!user) { setAuthMode("login"); return; }
+    if (!user) { setLocation("/login"); return; }
     const link = giftLink.trim();
     if (!link) return;
     setTopupBusy(true);
@@ -322,11 +264,6 @@ export default function Home() {
     }
   };
 
-  const handleAuth = (authenticatedUser: BlueArcUser, admin: boolean) => {
-    setUser(authenticatedUser);
-    setIsAdmin(admin);
-  };
-
   const signOut = async () => {
     try {
       await bluearcApi.signOut();
@@ -358,9 +295,9 @@ export default function Home() {
       </nav>
       <div className="header-actions">
         <button className="icon-button sound-toggle-btn" onClick={toggleSound} aria-label={soundOn ? "ปิดเสียงเอฟเฟกต์" : "เปิดเสียงเอฟเฟกต์"}>{soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
-        {user ? <button className="balance-pill" onClick={() => switchView("wallet")}><Wallet size={16} /><span>{accountLoading ? "…" : walletBalance === null ? "Wallet ไม่พร้อม" : money(walletBalance)}</span></button> : <button className="balance-pill" onClick={() => setAuthMode("login")}><Wallet size={16} /><span>เข้าสู่ระบบ</span></button>}
+        {user ? <button className="balance-pill" onClick={() => switchView("wallet")}><Wallet size={16} /><span>{accountLoading ? "…" : walletBalance === null ? "Wallet ไม่พร้อม" : money(walletBalance)}</span></button> : <button className="balance-pill" onClick={() => setLocation("/login")}><Wallet size={16} /><span>เข้าสู่ระบบ</span></button>}
         <button className="icon-button cart-button" aria-label="เปิดตะกร้า" onClick={() => setCartOpen(true)}><ShoppingCart size={19} /><span>{totalCartItems}</span></button>
-        {isAdmin ? <Link href="/admin" className="admin-link"><span className="admin-avatar">A</span><span>หลังบ้าน</span><ChevronDown size={14} /></Link> : user ? <button className="auth-user-button" onClick={() => void signOut()} title="ออกจากระบบ">{user.displayName || user.email} · ออกจากระบบ</button> : <button className="admin-link auth-login-link" onClick={() => setAuthMode("login")}>เข้าสู่ระบบ</button>}
+        {isAdmin ? <Link href="/admin" className="admin-link"><span className="admin-avatar">A</span><span>หลังบ้าน</span><ChevronDown size={14} /></Link> : user ? <button className="auth-user-button" onClick={() => void signOut()} title="ออกจากระบบ">{user.displayName || user.email} · ออกจากระบบ</button> : <button className="admin-link auth-login-link" onClick={() => setLocation("/login")}>เข้าสู่ระบบ</button>}
         <button className="icon-button menu-button" aria-label="เปิดเมนู" onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X size={21} /> : <Menu size={21} />}</button>
       </div>
     </div></header>
@@ -409,7 +346,7 @@ export default function Home() {
       {view === "game-topup" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> เติมเกม</div><div className="page-title-row"><div><span className="section-eyebrow">GAME TOP-UP</span><h1>เติมเกมยังไม่เปิดให้บริการ</h1><p>ยังไม่มี API และ fulfillment provider สำหรับส่งไอเทมเข้าเกม</p></div></div><div className="provider-disabled-card"><span className="provider-disabled-icon"><Gamepad2 size={24} /></span><h2>ปิดการส่งคำสั่งและหัก Wallet ชั่วคราว</h2><p>เมื่อได้รับ API และยืนยันการส่งสินค้าจริงแล้ว จึงจะเปิดระบบเติมเกมได้ ตอนนี้หน้านี้จะไม่สร้าง order หรือแสดงผลสำเร็จจากเบราว์เซอร์</p><button className="outline-button" onClick={() => switchView("store")}>กลับไปเลือกสินค้าที่เปิดขาย <ArrowRight size={15} /></button></div></section>}
 
       {view === "wallet" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> กระเป๋าเงิน</div><div className="page-title-row"><div><span className="section-eyebrow">MY WALLET</span><h1>กระเป๋าเงินของฉัน</h1><p>ยอดคงเหลือและประวัติอ่านจาก Wallet ledger ของบัญชีที่เข้าสู่ระบบ</p></div></div>
-        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดู Wallet</h2><p>ยอดเงินและประวัติธุรกรรมเป็นข้อมูลส่วนตัวของสมาชิก</p><button className="primary-button" onClick={() => setAuthMode("login")}>เข้าสู่ระบบ / สมัครสมาชิก <ArrowRight size={15} /></button></div> : <>
+        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดู Wallet</h2><p>ยอดเงินและประวัติธุรกรรมเป็นข้อมูลส่วนตัวของสมาชิก</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ / สมัครสมาชิก <ArrowRight size={15} /></button></div> : <>
           <div className="wallet-hero-card"><div><span className="wallet-label"><Wallet size={15} /> ยอดเงินคงเหลือในกระเป๋า</span><div className="wallet-total">{accountLoading ? "กำลังโหลด…" : walletBalance === null ? "ไม่สามารถยืนยันยอดได้" : money(walletBalance)}</div><p>ยอดนี้อ่านจากระบบ Wallet ของบัญชีที่เข้าสู่ระบบ</p></div><div className="wallet-card-art"><span className="wallet-orbit orbit-a" /><span className="wallet-orbit orbit-b" /><span className="wallet-mark">BA</span><span className="wallet-card-label">BLUEARC · MEMBER WALLET</span></div></div>
           <div className="wallet-columns"><div className="form-panel"><div className="panel-title"><div><h2>เติมเงินผ่าน TrueMoney Gift</h2><p>ส่งลิงก์ให้ระบบตรวจสอบก่อนเพิ่มเครดิต</p></div><span className="channel-icon"><Gift size={18} /></span></div><div className="channel-selector"><div className="channel-option selected"><span className="channel-dot tm-dot">T</span><span><b>TrueMoney Gift (ซองอั่งเปา)</b><small>ยอดเงินใช้ตาม response ที่ผู้ให้บริการยืนยัน</small></span><span className="radio-mark" /></div></div><form onSubmit={submitGift}><label className="field-label">ลิงก์ซองของขวัญ TrueMoney<input required type="url" value={giftLink} onChange={(event) => setGiftLink(event.target.value)} placeholder="https://gift.truemoney.com/campaign/?v=..." autoComplete="url" /></label><button className="primary-button form-submit" type="submit" disabled={topupBusy}>{topupBusy ? "กำลังตรวจสอบกับผู้ให้บริการ…" : "ตรวจสอบและเติมเข้า Wallet"} <ArrowRight size={17} /></button></form><div className="warning-note"><ShieldCheck size={15} /><span>ระบบไม่บันทึกลิงก์จริงและไม่ส่งซองซ้ำอัตโนมัติ หากผลกำกวมจะยังไม่เพิ่มเครดิต</span></div>{topupMessage && <div className={`topup-result ${topupTone}`} role="status"><b>{topupTone === "success" ? "ยืนยันรายการแล้ว" : topupTone === "error" ? "ผู้ให้บริการแจ้งข้อผิดพลาด" : "ยังไม่ยืนยันเครดิต"}</b><span>{topupMessage}</span></div>}</div>
             <div className="history-panel"><div className="panel-title"><div><h2>ประวัติ Wallet</h2><p>รายการจริงล่าสุดจาก ledger</p></div><button className="icon-button small-icon" onClick={refreshAccount} aria-label="รีเฟรชประวัติ"><ArrowDownLeft size={16} /></button></div><div className="wallet-history-list">{wallet?.history.map((item) => <div className="history-item" key={item.id}><span className="history-icon">{item.direction === "credit" ? <ArrowDownLeft size={17} /> : <ShoppingBag size={16} />}</span><span className="history-copy"><b>{item.description}</b><small>{dateTime(item.createdAt)} · {item.referenceType}</small></span><strong className={item.direction === "credit" ? "amount-plus" : "amount-minus"}>{item.direction === "credit" ? "+" : "−"}{money(item.amount)}</strong></div>)}{!accountLoading && wallet?.history.length === 0 && <div className="empty-state"><Wallet size={22} /><b>ยังไม่มีรายการ Wallet</b><span>ประวัติจะปรากฏเมื่อมีธุรกรรมที่ backend ยืนยัน</span></div>}</div></div></div>
@@ -419,7 +356,7 @@ export default function Home() {
       {view === "mini-games" && <MiniGamesSection settings={defaultMiniGameSettings} />}
 
       {view === "orders" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> คำสั่งซื้อของฉัน</div><div className="page-title-row"><div><span className="section-eyebrow">ORDER HISTORY</span><h1>รายการคำสั่งซื้อ</h1><p>สถานะและสินค้าอ้างอิงจากคำสั่งซื้อของบัญชีนี้</p></div></div>
-        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดูคำสั่งซื้อ</h2><p>ประวัติคำสั่งซื้อแสดงเฉพาะบัญชีที่เป็นเจ้าของ</p><button className="primary-button" onClick={() => setAuthMode("login")}>เข้าสู่ระบบ <ArrowRight size={15} /></button></div> : <div className="orders-panel"><div className="orders-toolbar"><div className="category-tabs"><button className={orderFilter === "all" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("all")}>ทั้งหมด ({orders.length})</button><button className={orderFilter === "processing" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("processing")}>กำลังดำเนินการ ({orders.filter((order) => !["completed", "failed", "cancelled", "refunded"].includes(order.status)).length})</button><button className={orderFilter === "completed" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("completed")}>เสร็จแล้ว ({orders.filter((order) => order.status === "completed").length})</button></div><button className="outline-button compact" onClick={refreshAccount}>รีเฟรชสถานะ <ArrowDownLeft size={15} /></button></div>
+        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดูคำสั่งซื้อ</h2><p>ประวัติคำสั่งซื้อแสดงเฉพาะบัญชีที่เป็นเจ้าของ</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ <ArrowRight size={15} /></button></div> : <div className="orders-panel"><div className="orders-toolbar"><div className="category-tabs"><button className={orderFilter === "all" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("all")}>ทั้งหมด ({orders.length})</button><button className={orderFilter === "processing" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("processing")}>กำลังดำเนินการ ({orders.filter((order) => !["completed", "failed", "cancelled", "refunded"].includes(order.status)).length})</button><button className={orderFilter === "completed" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("completed")}>เสร็จแล้ว ({orders.filter((order) => order.status === "completed").length})</button></div><button className="outline-button compact" onClick={refreshAccount}>รีเฟรชสถานะ <ArrowDownLeft size={15} /></button></div>
           {accountLoading ? <div className="empty-state"><b>กำลังโหลดคำสั่งซื้อ…</b></div> : accountError ? <div className="empty-state" role="alert"><CircleHelp size={23} /><b>ยังโหลดคำสั่งซื้อไม่ได้</b><span>{accountError}</span><button className="outline-button" onClick={refreshAccount}>ลองอีกครั้ง</button></div> : displayedOrders.length === 0 ? <div className="empty-state"><PackageCheck size={23} /><b>ไม่มีคำสั่งซื้อในรายการนี้</b><span>จะมีรายการแสดงเมื่อ backend บันทึกคำสั่งซื้อจริง</span></div> : <div className="order-table-wrap"><table className="order-table"><thead><tr><th>เลขคำสั่งซื้อ</th><th>สินค้า</th><th>วันที่สั่งซื้อ</th><th>ยอดรวม</th><th>สถานะ</th><th /></tr></thead><tbody>{displayedOrders.map((order) => <tr key={order.id}><td><b>{order.orderNumber}</b><small>{order.paymentMethod || "Wallet"}</small></td><td><OrderProductLabel order={order} /></td><td>{dateTime(order.createdAt)}</td><td><b>{money(order.total)}</b></td><td><span className={`status-chip ${order.status === "completed" ? "status-done" : "status-processing"}`}><span />{statusLabel(order.status)}</span></td><td><button className="text-link small-link" onClick={() => setSelectedOrder(order)}>ดูรายละเอียด</button></td></tr>)}</tbody></table></div>}
         </div>}
       </section>}
@@ -429,10 +366,9 @@ export default function Home() {
 
     {cartOpen && <div className="modal-scrim" onClick={() => setCartOpen(false)}><section className="cart-drawer" onClick={(event) => event.stopPropagation()}><div className="drawer-heading"><div><span className="section-eyebrow">YOUR CART</span><h2>ตะกร้าสินค้า <span>({totalCartItems} ชิ้น)</span></h2></div><button className="icon-button" onClick={() => setCartOpen(false)} aria-label="ปิดตะกร้า"><X size={19} /></button></div>{cart.length === 0 ? <div className="empty-cart"><span className="empty-cart-icon"><ShoppingBag size={24} /></span><b>ตะกร้ายังว่าง</b><p>เพิ่มสินค้าจากแค็ตตาล็อกจริงเพื่อเริ่มสั่งซื้อ</p><button className="primary-button" onClick={() => setCartOpen(false)}>ไปเลือกสินค้า <ArrowRight size={15} /></button></div> : <><div className="cart-items">{cart.map((item) => <div className="cart-item" key={item.product.id}><ProductArtwork productId={item.product.id} tone={item.product.tone} size="thumb" imageUrl={item.product.imageUrl || undefined} icon={item.product.icon} /><div className="cart-item-info"><b>{item.product.title}</b><small>{item.product.type}</small><div className="cart-qty-inline"><button type="button" onClick={() => setCart((previous) => previous.map((line) => line.product.id === item.product.id ? { ...line, quantity: line.quantity - 1 } : line).filter((line) => line.quantity > 0))}><Minus size={11} /></button><span>{item.quantity}</span><button type="button" onClick={() => setCart((previous) => previous.map((line) => line.product.id === item.product.id ? { ...line, quantity: Math.min(line.product.stockMode === "unlimited" ? 20 : line.product.stock || 1, line.quantity + 1) } : line))}><Plus size={11} /></button></div></div><strong>{money(item.product.price * item.quantity)}</strong><button aria-label="ลบสินค้า" onClick={() => setCart((previous) => previous.filter((line) => line.product.id !== item.product.id))}><X size={15} /></button></div>)}</div><div className="cart-total-row"><span>ยอดรวมโดยประมาณ</span><b>{money(totalCartPrice)}</b></div><p className="cart-note">ราคาสุดท้ายและสต็อกจะถูกตรวจซ้ำจากฐานข้อมูลก่อนตัด Wallet</p><button className="primary-button form-submit" onClick={() => { const first = cart[0]; if (!first) return; setCartOpen(false); openBuyModal(first.product, first.quantity); }}>ดำเนินการสั่งซื้อ <ArrowRight size={15} /></button></>}</section></div>}
 
-    <OrderCheckoutModal product={checkoutProduct} initialQuantity={checkoutQty} walletBalance={walletBalance} isAuthenticated={Boolean(user)} onRequestLogin={() => setAuthMode("login")} onRequestTopUp={() => { setCheckoutProduct(null); switchView("wallet"); }} onClose={() => setCheckoutProduct(null)} onOrderCreated={onOrderCreated} onViewOrders={() => switchView("orders")} />
+    <OrderCheckoutModal product={checkoutProduct} initialQuantity={checkoutQty} walletBalance={walletBalance} isAuthenticated={Boolean(user)} onRequestLogin={() => setLocation("/login")} onRequestTopUp={() => { setCheckoutProduct(null); switchView("wallet"); }} onClose={() => setCheckoutProduct(null)} onOrderCreated={onOrderCreated} onViewOrders={() => switchView("orders")} />
 
     {selectedOrder && <div className="checkout-scrim" onClick={() => setSelectedOrder(null)}><motion.div className="order-detail-modal" initial={{ opacity: 0, scale: .95, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(event) => event.stopPropagation()}><div className="checkout-header"><div className="checkout-header-title"><span className="checkout-eyebrow">คำสั่งซื้อจากระบบจริง</span><h2>#{selectedOrder.orderNumber}</h2></div><button className="icon-button" onClick={() => setSelectedOrder(null)} aria-label="ปิด"><X size={18} /></button></div><div className="order-detail-body">{selectedOrder.items.map((item, index) => <div className="order-detail-line" key={`${selectedOrder.id}-${index}`}><span><b>{item.title}</b><small>จำนวน {item.quantity} · {money(item.unitPrice)} / ชิ้น</small></span><strong>{money(item.unitPrice * item.quantity)}</strong></div>)}<div className="order-detail-meta"><div><span>วันที่ทำรายการ</span><b>{dateTime(selectedOrder.createdAt)}</b></div><div><span>ช่องทางชำระเงิน</span><b>{selectedOrder.paymentMethod || "BlueArc Wallet"}</b></div><div><span>สถานะ</span><b>{statusLabel(selectedOrder.status)}</b></div></div>{selectedOrder.fulfillmentNote && <div className="fulfillment-note"><b>หมายเหตุจากผู้ดูแล</b><p>{selectedOrder.fulfillmentNote}</p></div>}<button className="primary-button form-submit" onClick={() => setSelectedOrder(null)}>ปิดหน้าต่าง</button></div></motion.div></div>}
 
-    {authMode && <AuthModal mode={authMode} onClose={() => setAuthMode(null)} onSwitch={setAuthMode} onAuthenticated={handleAuth} notify={notify} />}
   </div>;
 }

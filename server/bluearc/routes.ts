@@ -6,8 +6,10 @@ import {
   bootstrapUser,
   clearAuthSession,
   currentSupabaseUser,
+  envDiagnostics,
   extractAccessToken,
   getSupabaseUrl,
+  supabaseAuthHeaders,
   issueCsrfToken,
   requireAdmin,
   requireUser,
@@ -109,11 +111,11 @@ function mapValidationError(error: unknown): never {
 }
 
 function storageHeaders(key: string) {
-  return { apikey: key, Authorization: `Bearer ${key}` };
+  return supabaseAuthHeaders(key);
 }
 
 async function mediaStorageKey() {
-  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
   if (!key) throw new BlueArcHttpError(503, "ระบบฐานข้อมูลและคลังภาพยังตั้งค่าไม่ครบ");
   const supabaseUrl = getSupabaseUrl();
   const bucketUrl = `${supabaseUrl}/storage/v1/bucket/${MEDIA_BUCKET}`;
@@ -189,6 +191,11 @@ async function handleMediaUpload(req: Request, res: Response) {
 }
 
 export function registerBlueArcRoutes(app: Express) {
+  app.get(`${API}/health`, (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, env: envDiagnostics() });
+  });
+
   app.get(`${API}/auth/csrf`, route(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({ csrfToken: issueCsrfToken(req, res) });

@@ -29,20 +29,47 @@ type AuthSession = {
   user?: SupabaseUser;
 };
 
+function readEnv(...names: string[]) {
+  for (const name of names) {
+    const value = process.env[name]?.trim();
+    if (value) return value;
+  }
+  return "";
+}
+
+function isJwtToken(key: string) {
+  return key.split(".").length === 3;
+}
+
+export function supabaseAuthHeaders(key: string): Record<string, string> {
+  return isJwtToken(key)
+    ? { apikey: key, Authorization: `Bearer ${key}` }
+    : { apikey: key };
+}
+
+export function envDiagnostics() {
+  return {
+    supabaseUrl: Boolean(readEnv("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL")),
+    publishableKey: Boolean(readEnv("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY")),
+    secretKey: Boolean(readEnv("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY")),
+    adminEmail: Boolean(readEnv("BLUEARC_ADMIN_EMAIL")),
+  };
+}
+
 function publishableKey() {
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+  const key = readEnv("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY");
   if (!key) throw new BlueArcHttpError(503, "ระบบยืนยันตัวตนยังตั้งค่าไม่ครบ");
   return key;
 }
 
 function serviceKey() {
-  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = readEnv("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY");
   if (!key) throw new BlueArcHttpError(503, "ระบบฐานข้อมูลยังตั้งค่าไม่ครบ");
   return key;
 }
 
 export function getSupabaseUrl() {
-  const configured = process.env.SUPABASE_URL || `https://${SUPABASE_HOST}`;
+  const configured = readEnv("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL") || `https://${SUPABASE_HOST}`;
   let parsed: URL;
   try { parsed = new URL(configured); } catch {
     throw new BlueArcHttpError(503, "Supabase URL ฝั่งเซิร์ฟเวอร์ไม่ถูกต้อง");
@@ -195,8 +222,7 @@ export async function rpc<T = unknown>(name: string, args: Record<string, unknow
     response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
       method: "POST",
       headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
+        ...supabaseAuthHeaders(key),
         "Content-Type": "application/json",
         Accept: "application/json",
       },
@@ -231,6 +257,12 @@ export async function rpc<T = unknown>(name: string, args: Record<string, unknow
     ];
     const matched = map.find(([marker]) => databaseMessage.includes(marker));
     if (matched) throw new BlueArcHttpError(matched[1], matched[2], matched[0]);
+    if (response.status === 401 || response.status === 403) {
+      throw new BlueArcHttpError(503, "คีย์ Supabase (SUPABASE_SECRET_KEY) ไม่ถูกต้องหรือไม่มีสิทธิ์เข้าถึง", "SUPABASE_AUTH_ERROR");
+    }
+    if (response.status === 404 || record.code === "PGRST202") {
+      throw new BlueArcHttpError(503, "ไม่พบฟังก์ชันใน Supabase กรุณารัน migration ใน supabase/migrations", "SUPABASE_RPC_MISSING");
+    }
     throw new BlueArcHttpError(500, "ระบบไม่สามารถบันทึกข้อมูลได้ กรุณาลองใหม่ภายหลัง");
   }
   return payload as T;
