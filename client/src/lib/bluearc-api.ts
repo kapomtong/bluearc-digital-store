@@ -125,6 +125,27 @@ export interface EmailVerifyPerk {
   summary?: string;
 }
 
+
+export interface AiSnapshotSummary {
+  id: string;
+  createdAt: string;
+  summary: string;
+  productCount?: number;
+  categoryCount?: number;
+}
+
+export interface AiAssistantConfigView {
+  model: string;
+  baseUrl: string;
+  hasCustomKey: boolean;
+}
+
+export interface AiActionLog {
+  tool: string;
+  summary: string;
+  mutated: boolean;
+}
+
 export interface StorePulse {
   memberCount: number;
   soldCount: number;
@@ -326,5 +347,10 @@ export const bluearcApi = {
     markNotificationsRead: (clear = false) => request<{ notifications: AdminNotificationItem[] }>("/admin/notifications/read", { method: "POST", body: JSON.stringify({ clear }) }),
     emailVerifyPerk: () => request<{ perk: EmailVerifyPerk }>("/admin/email-verify-perk"),
     saveEmailVerifyPerk: (perk: EmailVerifyPerk) => request<{ perk: EmailVerifyPerk }>("/admin/email-verify-perk", { method: "PUT", body: JSON.stringify(perk) }),
+    aiState: () => request<{ config: AiAssistantConfigView; snapshots: AiSnapshotSummary[] }>("/admin/ai/state"),
+    aiSaveConfig: (body: { model?: string; baseUrl?: string; apiKey?: string }) => request<{ config: AiAssistantConfigView }>("/admin/ai/config", { method: "PUT", body: JSON.stringify(body) }),
+    aiChat: (messages: Array<{ role: "user" | "assistant"; content: string }>) => request<{ reply: string; actionsTaken: AiActionLog[]; snapshot: AiSnapshotSummary | null }>("/admin/ai/chat", { method: "POST", body: JSON.stringify({ messages }) }),
+    aiCreateSnapshot: (summary?: string) => request<{ snapshot: AiSnapshotSummary }>("/admin/ai/snapshot", { method: "POST", body: JSON.stringify({ summary }) }),
+    aiRollback: (snapshotId: string) => request<{ ok: boolean; restoredSummary: string; snapshots: AiSnapshotSummary[] }>(`/admin/ai/rollback/${encodeURIComponent(snapshotId)}`, { method: "POST", body: "{}" }),
   },
 };

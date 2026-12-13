@@ -262,10 +262,12 @@ export default function Home() {
   const themeVars = useMemo(() => ({
     "--primary": theme.primaryColor,
     "--ba-accent": theme.accentColor,
+    ...(theme.textColor ? { "--ba-text": theme.textColor, "--ink": theme.textColor } : {}),
+    ...(theme.mutedTextColor ? { "--ba-muted": theme.mutedTextColor, "--muted": theme.mutedTextColor } : {}),
     ...(theme.desktopBgUrl ? { "--ba-bg-desktop": `url("${theme.desktopBgUrl}")` } : {}),
     ...(theme.tabletBgUrl ? { "--ba-bg-tablet": `url("${theme.tabletBgUrl}")` } : {}),
     ...(theme.mobileBgUrl ? { "--ba-bg-mobile": `url("${theme.mobileBgUrl}")` } : {}),
-  } as CSSProperties), [theme.primaryColor, theme.accentColor, theme.desktopBgUrl, theme.tabletBgUrl, theme.mobileBgUrl]);
+  } as CSSProperties), [theme.primaryColor, theme.accentColor, theme.textColor, theme.mutedTextColor, theme.desktopBgUrl, theme.tabletBgUrl, theme.mobileBgUrl]);
 
   const products = useMemo<Product[]>(() => catalog.products.map((product) => ({
     ...product,

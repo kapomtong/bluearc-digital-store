@@ -195,62 +195,6 @@ export function StockManagerPanel({
       <section className="admin-card">
         <div className="admin-card-heading">
           <div>
-            <h2>รางวัลหลังยืนยันอีเมล (OTP ในหน้าโปรไฟล์)</h2>
-            <p>ตอนสมัครสมาชิกจะไม่บังคับกรอก OTP แต่ถ้าลูกค้ากดยืนยันอีเมลในโปรไฟล์ จะได้รับสิทธิ์ที่คุณตั้งไว้ตรงนี้ทันที</p>
-          </div>
-          <Sparkles size={18} className="ba-blue-icon" />
-        </div>
-        <div className="ba-mg-form">
-          <label className="ba-notif-toggle ba-mg-full">
-            <input
-              type="checkbox"
-              checked={verifyPerk.enabled}
-              onChange={(e) => setVerifyPerk({ ...verifyPerk, enabled: e.target.checked })}
-            />
-            <span>เปิดให้รางวัลเมื่อลูกค้ายืนยันอีเมลสำเร็จ</span>
-          </label>
-          <div className="ba-field-stack">
-            <span>ประเภทรางวัล</span>
-            <CustomSelect
-              title="เลือกประเภทรางวัลยืนยันอีเมล"
-              value={verifyPerk.rewardType}
-              onChange={(val) => setVerifyPerk({ ...verifyPerk, rewardType: val as EmailVerifyPerk["rewardType"] })}
-              options={[
-                { value: "wallet_credit", label: "เครดิตเข้ากระเป๋าเงิน (บาท)" },
-                { value: "free_spin", label: "สิทธิ์สุ่มมินิเกมฟรี (ครั้ง)" },
-                { value: "discount_percent", label: "ส่วนลดทั้งร้านถาวร (%)" },
-              ]}
-            />
-          </div>
-          <label>
-            <span>จำนวน / มูลค่า</span>
-            <input
-              type="number"
-              min={1}
-              max={verifyPerk.rewardType === "discount_percent" ? 90 : 10000}
-              value={verifyPerk.value}
-              onChange={(e) => setVerifyPerk({ ...verifyPerk, value: Number(e.target.value) || 0 })}
-            />
-          </label>
-          <label className="ba-mg-full">
-            <span>หมายเหตุสิทธิ์ (ถ้ามี)</span>
-            <input
-              value={verifyPerk.note || ""}
-              onChange={(e) => setVerifyPerk({ ...verifyPerk, note: e.target.value })}
-              placeholder="เช่น สิทธิ์พิเศษสำหรับสมาชิกที่ยืนยันอีเมลแล้ว"
-              maxLength={120}
-            />
-          </label>
-          <div className="ba-mg-actions ba-mg-full">
-            <button type="button" className="game-settings-save" onClick={() => void saveVerifyPerk()} disabled={perkSaving}>
-              {perkSaving ? <LoaderCircle size={15} className="ba-spin" /> : <Check size={15} />} บันทึกรางวัลยืนยันอีเมล
-            </button>
-          </div>
-        </div>
-      </section>
-      <section className="admin-card">
-        <div className="admin-card-heading">
-          <div>
             <h2>จัดการสต็อกอัตโนมัติ (พิมพ์ทีละบรรทัดหรือนำเข้าไฟล์)</h2>
             <p>ใส่ข้อมูลสินค้า เช่น ไอดีxxx รหัส:xxx หรือ เกลือ บรรทัดละ 1 ชิ้น ระบบจะตัดส่งให้อัตโนมัติทันทีเมื่อมีคนซื้อหรือสุ่มได้</p>
           </div>
@@ -907,7 +851,7 @@ export function NotificationsPanel({ notify }: { notify: (msg: string, error?: b
         </div>
 
         <form className="ba-notif-form" onSubmit={(e) => void saveConfig(e)}>
-          <label className="ba-mg-full">
+          <label className="ba-notif-field">
             <span>Discord Webhook URL</span>
             <input
               type="url"
@@ -918,14 +862,14 @@ export function NotificationsPanel({ notify }: { notify: (msg: string, error?: b
           </label>
 
           <div className="ba-notif-checks">
-            <label><input type="checkbox" checked={config.notifyOrder} onChange={(e) => setConfig({ ...config, notifyOrder: e.target.checked })} /> แจ้งเตือนเมื่อมีออเดอร์ใหม่</label>
-            <label><input type="checkbox" checked={config.notifyTopup} onChange={(e) => setConfig({ ...config, notifyTopup: e.target.checked })} /> แจ้งเตือนเมื่อมีการเติมเงิน TrueMoney</label>
-            <label><input type="checkbox" checked={config.notifyCode} onChange={(e) => setConfig({ ...config, notifyCode: e.target.checked })} /> แจ้งเตือนเมื่อมีการแลกโค้ด</label>
-            <label><input type="checkbox" checked={config.notifyMiniGame} onChange={(e) => setConfig({ ...config, notifyMiniGame: e.target.checked })} /> แจ้งเตือนเมื่อมีคนเล่นมินิเกม</label>
-            <label><input type="checkbox" checked={config.notifyLowStock} onChange={(e) => setConfig({ ...config, notifyLowStock: e.target.checked })} /> แจ้งเตือนเมื่อสต็อกเหลือ &le; 3 ชิ้น</label>
+            <label className="ba-notif-toggle-card"><input type="checkbox" checked={config.notifyOrder} onChange={(e) => setConfig({ ...config, notifyOrder: e.target.checked })} /> <span>แจ้งเตือนเมื่อมีออเดอร์ใหม่</span></label>
+            <label className="ba-notif-toggle-card"><input type="checkbox" checked={config.notifyTopup} onChange={(e) => setConfig({ ...config, notifyTopup: e.target.checked })} /> <span>แจ้งเตือนเมื่อมีการเติมเงิน TrueMoney</span></label>
+            <label className="ba-notif-toggle-card"><input type="checkbox" checked={config.notifyCode} onChange={(e) => setConfig({ ...config, notifyCode: e.target.checked })} /> <span>แจ้งเตือนเมื่อมีการแลกโค้ด</span></label>
+            <label className="ba-notif-toggle-card"><input type="checkbox" checked={config.notifyMiniGame} onChange={(e) => setConfig({ ...config, notifyMiniGame: e.target.checked })} /> <span>แจ้งเตือนเมื่อมีคนเล่นมินิเกม</span></label>
+            <label className="ba-notif-toggle-card"><input type="checkbox" checked={config.notifyLowStock} onChange={(e) => setConfig({ ...config, notifyLowStock: e.target.checked })} /> <span>แจ้งเตือนเมื่อสต็อกเหลือ &le; 3 ชิ้น</span></label>
           </div>
 
-          <div className="ba-mg-actions">
+          <div className="ba-mg-actions ba-mg-full">
             <button type="button" className="admin-date-btn" onClick={() => void testWebhook()} disabled={busy || !config.discordWebhookUrl}>
               <Send size={14} /> ทดสอบส่ง Discord
             </button>
@@ -978,11 +922,11 @@ export function NotificationsPanel({ notify }: { notify: (msg: string, error?: b
   );
 }
 
-const themePresets: { name: string; primaryColor: string; accentColor: string; surfaceMode: "light" | "dark" }[] = [
-  { name: "BlueArc Classic", primaryColor: "#0b5ca8", accentColor: "#168ce0", surfaceMode: "light" },
-  { name: "Midnight Neon", primaryColor: "#0ea5e9", accentColor: "#38bdf8", surfaceMode: "dark" },
-  { name: "Emerald Cyber", primaryColor: "#059669", accentColor: "#10b981", surfaceMode: "dark" },
-  { name: "Royal Violet", primaryColor: "#6d28d9", accentColor: "#8b5cf6", surfaceMode: "dark" },
+const themePresets: { name: string; primaryColor: string; accentColor: string; textColor: string; mutedTextColor: string; surfaceMode: "light" | "dark" }[] = [
+  { name: "BlueArc Classic", primaryColor: "#0b5ca8", accentColor: "#168ce0", textColor: "#0f172a", mutedTextColor: "#475569", surfaceMode: "light" },
+  { name: "Midnight Neon", primaryColor: "#0ea5e9", accentColor: "#38bdf8", textColor: "#f8fafc", mutedTextColor: "#cbd5e1", surfaceMode: "dark" },
+  { name: "Emerald Cyber", primaryColor: "#059669", accentColor: "#10b981", textColor: "#ecfdf5", mutedTextColor: "#a7f3d0", surfaceMode: "dark" },
+  { name: "Royal Violet", primaryColor: "#6d28d9", accentColor: "#8b5cf6", textColor: "#f5f3ff", mutedTextColor: "#ddd6fe", surfaceMode: "dark" },
 ];
 
 export function ThemeStudioPanel({
@@ -1058,6 +1002,8 @@ export function ThemeStudioPanel({
                 ...prev,
                 primaryColor: preset.primaryColor,
                 accentColor: preset.accentColor,
+                textColor: preset.textColor,
+                mutedTextColor: preset.mutedTextColor,
                 surfaceMode: preset.surfaceMode,
               }))}
             >
@@ -1102,8 +1048,40 @@ export function ThemeStudioPanel({
             </div>
           </label>
 
+          <label>
+            <span>สีตัวอักษรหลัก (Text Color)</span>
+            <div className="ba-color-row">
+              <input type="color" value={theme.textColor || (theme.surfaceMode === "dark" ? "#f8fafc" : "#0f172a")} onChange={(e) => setTheme({ ...theme, textColor: e.target.value })} />
+              <input value={theme.textColor || (theme.surfaceMode === "dark" ? "#f8fafc" : "#0f172a")} onChange={(e) => setTheme({ ...theme, textColor: e.target.value })} maxLength={7} />
+            </div>
+          </label>
+
+          <label>
+            <span>สีตัวอักษรรอง (Muted Text)</span>
+            <div className="ba-color-row">
+              <input type="color" value={theme.mutedTextColor || (theme.surfaceMode === "dark" ? "#cbd5e1" : "#475569")} onChange={(e) => setTheme({ ...theme, mutedTextColor: e.target.value })} />
+              <input value={theme.mutedTextColor || (theme.surfaceMode === "dark" ? "#cbd5e1" : "#475569")} onChange={(e) => setTheme({ ...theme, mutedTextColor: e.target.value })} maxLength={7} />
+            </div>
+          </label>
+
+          <div className="ba-mg-full ba-layout-map">
+            <div className="ba-layout-map-head">
+              <strong>แผนผังตำแหน่งภาพบนหน้าร้าน (ดูจุดแสดงผลก่อนอัปโหลด)</strong>
+              <span>แต่ละช่องด้านล่างจะแสดงตามตำแหน่งในแผนผังนี้</span>
+            </div>
+            <div className="ba-layout-wireframe">
+              <div className="ba-wf-nav"><span>① โลโก้ร้าน (1:1)</span><span>แถบเมนู &amp; ข้อความวิ่ง</span></div>
+              <div className="ba-wf-hero"><span>ข้อความต้อนรับ + สถิติร้าน 4 ช่อง</span></div>
+              <div className="ba-wf-banner">② แบนเนอร์หน้าแรก (4:1 · 2000×500)</div>
+              <div className="ba-wf-tiles">
+                <span>③ การ์ด #1 (2:1)</span><span>③ การ์ด #2 (2:1)</span><span>③ การ์ด #3 (2:1)</span><span>③ การ์ด #4 (2:1)</span>
+              </div>
+              <div className="ba-wf-footer"><span>④ พื้นหลังหน้าเว็บ (16:9 / 3:4 / 9:16)</span><span>⑤ ป๊อปอัปประกาศ (1:1)</span></div>
+            </div>
+          </div>
+
           <div className="ba-mg-full ba-field-stack">
-            <span>โลโก้ร้าน / ไอคอนแบรนด์ <em className="ba-ratio-badge">1:1 (512×512 หรือ 800×800 px)</em></span>
+            <span>โลโก้ร้าน / ไอคอนแบรนด์ <em className="ba-ratio-badge">1:1 (512×512)</em> <em className="ba-slot-pos">① มุมซ้ายบนแถบเมนู</em></span>
             <ImageUploadInput
               value={theme.logoUrl}
               onChange={(val) => setTheme({ ...theme, logoUrl: val })}
@@ -1113,7 +1091,7 @@ export function ThemeStudioPanel({
           </div>
 
           <div className="ba-mg-full ba-field-stack">
-            <span>ภาพสไลด์หน้าแรก (Banner Slider) <em className="ba-ratio-badge">4:1 (2000×500 px)</em></span>
+            <span>ภาพสไลด์หน้าแรก (Banner Slider) <em className="ba-ratio-badge">4:1 (2000×500)</em> <em className="ba-slot-pos">② แบนเนอร์ใหญ่ใต้สถิติร้าน</em></span>
             <ImageUploadInput
               value={theme.heroBannerUrl}
               onChange={(val) => setTheme({ ...theme, heroBannerUrl: val })}
@@ -1173,7 +1151,7 @@ export function ThemeStudioPanel({
           </div>
 
           <div className="ba-mg-full ba-field-stack">
-            <span>ภาพป๊อปอัปประกาศหน้าแรก <em className="ba-ratio-badge">1:1 (1000×1000 px)</em></span>
+            <span>ภาพป๊อปอัปประกาศหน้าแรก <em className="ba-ratio-badge">1:1 (1000×1000)</em> <em className="ba-slot-pos">⑤ เด้งขึ้นมาตอนเปิดเว็บ</em></span>
             <ImageUploadInput
               value={theme.popupBannerUrl || ""}
               onChange={(val) => setTheme({ ...theme, popupBannerUrl: val })}
@@ -1547,6 +1525,62 @@ export function UsersAndDiscountsPanel({
 
   return (
     <div className="ba-extra-stack">
+      <section className="admin-card">
+        <div className="admin-card-heading">
+          <div>
+            <h2>รางวัลหลังยืนยันอีเมล (OTP ในหน้าโปรไฟล์)</h2>
+            <p>ตอนสมัครสมาชิกจะไม่บังคับกรอก OTP แต่ถ้าลูกค้ากดยืนยันอีเมลในโปรไฟล์ จะได้รับสิทธิ์ที่คุณตั้งไว้ตรงนี้ทันที</p>
+          </div>
+          <Sparkles size={18} className="ba-blue-icon" />
+        </div>
+        <div className="ba-mg-form">
+          <label className="ba-notif-toggle ba-mg-full">
+            <input
+              type="checkbox"
+              checked={verifyPerk.enabled}
+              onChange={(e) => setVerifyPerk({ ...verifyPerk, enabled: e.target.checked })}
+            />
+            <span>เปิดให้รางวัลเมื่อลูกค้ายืนยันอีเมลสำเร็จ</span>
+          </label>
+          <div className="ba-field-stack">
+            <span>ประเภทรางวัล</span>
+            <CustomSelect
+              title="เลือกประเภทรางวัลยืนยันอีเมล"
+              value={verifyPerk.rewardType}
+              onChange={(val) => setVerifyPerk({ ...verifyPerk, rewardType: val as EmailVerifyPerk["rewardType"] })}
+              options={[
+                { value: "wallet_credit", label: "เครดิตเข้ากระเป๋าเงิน (บาท)" },
+                { value: "free_spin", label: "สิทธิ์สุ่มมินิเกมฟรี (ครั้ง)" },
+                { value: "discount_percent", label: "ส่วนลดทั้งร้านถาวร (%)" },
+              ]}
+            />
+          </div>
+          <label>
+            <span>จำนวน / มูลค่า</span>
+            <input
+              type="number"
+              min={1}
+              max={verifyPerk.rewardType === "discount_percent" ? 90 : 10000}
+              value={verifyPerk.value}
+              onChange={(e) => setVerifyPerk({ ...verifyPerk, value: Number(e.target.value) || 0 })}
+            />
+          </label>
+          <label className="ba-mg-full">
+            <span>หมายเหตุสิทธิ์ (ถ้ามี)</span>
+            <input
+              value={verifyPerk.note || ""}
+              onChange={(e) => setVerifyPerk({ ...verifyPerk, note: e.target.value })}
+              placeholder="เช่น สิทธิ์พิเศษสำหรับสมาชิกที่ยืนยันอีเมลแล้ว"
+              maxLength={120}
+            />
+          </label>
+          <div className="ba-mg-actions ba-mg-full">
+            <button type="button" className="game-settings-save" onClick={() => void saveVerifyPerk()} disabled={perkSaving}>
+              {perkSaving ? <LoaderCircle size={15} className="ba-spin" /> : <Check size={15} />} บันทึกรางวัลยืนยันอีเมล
+            </button>
+          </div>
+        </div>
+      </section>
       <div className="ba-finance-kpis">
         <div className="ba-kpi-mini">
           <span>สมาชิกทั้งหมด</span>

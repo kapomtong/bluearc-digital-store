@@ -82,6 +82,8 @@ const PRIVATE_MEDIA_KEYS = new Set([
   "__emailVerifyPerk",
   "__emailOtps",
   "__verifiedEmails",
+  "__aiSnapshots",
+  "__aiConfig",
 ]);
 
 export async function getAdminSettingsRaw(): Promise<{ truewalletPhone: string | null; media: JsonRecord }> {
@@ -367,4 +369,40 @@ export function getVerifiedEmails(media: JsonRecord): Record<string, { email: st
     }
   }
   return map;
+}
+
+export interface AiConfigRecord {
+  apiKey?: string;
+  baseUrl: string;
+  model: string;
+}
+
+export interface AiSnapshotRecord {
+  id: string;
+  createdAt: string;
+  summary: string;
+  truewalletPhone: string | null;
+  media: JsonRecord;
+  products: Array<Record<string, unknown>>;
+  categories: Array<Record<string, unknown>>;
+}
+
+export const DEFAULT_AI_BASE_URL = "https://api.maxplus-ai.cc/chinese-specials-premium/v1/chat/completions";
+export const DEFAULT_AI_MODEL = "deepseek-v4.1-flash-1017";
+export const DEFAULT_AI_API_KEY = process.env.BLUEARC_AI_API_KEY || "ccsk-562c4855edc813cbdb285db26b432c4feb3665a88f32d7982c55a6bec190303b";
+
+export function getAiConfig(media: JsonRecord): AiConfigRecord {
+  const raw = media.__aiConfig;
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonRecord : {};
+  return {
+    apiKey: typeof obj.apiKey === "string" && obj.apiKey.trim() ? obj.apiKey.trim() : undefined,
+    baseUrl: typeof obj.baseUrl === "string" && obj.baseUrl.trim() ? obj.baseUrl.trim() : DEFAULT_AI_BASE_URL,
+    model: typeof obj.model === "string" && obj.model.trim() ? obj.model.trim() : DEFAULT_AI_MODEL,
+  };
+}
+
+export function getAiSnapshots(media: JsonRecord): AiSnapshotRecord[] {
+  const raw = media.__aiSnapshots;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((x): x is AiSnapshotRecord => Boolean(x && typeof x === "object" && typeof (x as AiSnapshotRecord).id === "string"));
 }

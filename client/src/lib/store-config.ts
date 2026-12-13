@@ -38,6 +38,8 @@ export interface StoreThemeConfig {
   quickTiles?: QuickTileConfig[];
   primaryColor: string;
   accentColor: string;
+  textColor?: string;
+  mutedTextColor?: string;
   surfaceMode: "light" | "dark";
   footerText: string;
 }
@@ -113,6 +115,8 @@ export const defaultThemeConfig: StoreThemeConfig = {
   quickTiles: defaultQuickTiles,
   primaryColor: "#0b5ca8",
   accentColor: "#168ce0",
+  textColor: "#0f172a",
+  mutedTextColor: "#475569",
   surfaceMode: "light",
   footerText: "BlueArc Digital Store · ร้านค้าดิจิทัลพร้อมบริการตลอด 24 ชม.",
 };
@@ -197,6 +201,8 @@ export function parseStoreTheme(media: Record<string, unknown> | undefined): Sto
     quickTiles,
     primaryColor: color(str("primaryColor", defaultThemeConfig.primaryColor), defaultThemeConfig.primaryColor),
     accentColor: color(str("accentColor", defaultThemeConfig.accentColor), defaultThemeConfig.accentColor),
+    textColor: typeof obj.textColor === "string" && /^#[0-9a-fA-F]{6}$/.test(obj.textColor.trim()) ? obj.textColor.trim() : (obj.surfaceMode === "dark" ? "#f8fafc" : "#0f172a"),
+    mutedTextColor: typeof obj.mutedTextColor === "string" && /^#[0-9a-fA-F]{6}$/.test(obj.mutedTextColor.trim()) ? obj.mutedTextColor.trim() : (obj.surfaceMode === "dark" ? "#cbd5e1" : "#475569"),
     surfaceMode: obj.surfaceMode === "dark" ? "dark" : "light",
     footerText: str("footerText", defaultThemeConfig.footerText),
   };

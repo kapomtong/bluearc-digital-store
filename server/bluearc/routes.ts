@@ -34,10 +34,13 @@ import {
 } from "./validation.js";
 import { submitTrueMoneyGift } from "./truemoney.js";
 import { buildOtpGmailHtml, sendOtpEmailIfConfigured } from "./email-template.js";
+import { createStoreSnapshot, rollbackToSnapshot, runAiAssistantChat } from "./ai-assistant.js";
 import {
   creditWalletSafe,
   debitWalletSafe,
   getAdminSettingsRaw,
+  getAiConfig,
+  getAiSnapshots,
   getCodeRedemptions,
   getCodes,
   getFreeSpinsMap,
@@ -651,7 +654,7 @@ export function registerBlueArcRoutes(app: Express) {
     const incomingMedia = body.media && typeof body.media === "object" && !Array.isArray(body.media) ? body.media : {};
     const current = await getAdminSettingsRaw();
     const mergedMedia: Record<string, unknown> = { ...current.media, ...incomingMedia };
-    for (const privKey of ["__stockPools", "__codes", "__codeRedemptions", "__freeSpins", "__notifications", "__notificationConfig", "__userDiscounts", "__emailVerifyPerk", "__emailOtps", "__verifiedEmails"]) {
+    for (const privKey of ["__stockPools", "__codes", "__codeRedemptions", "__freeSpins", "__notifications", "__notificationConfig", "__userDiscounts", "__emailVerifyPerk", "__emailOtps", "__verifiedEmails", "__aiSnapshots", "__aiConfig"]) {
       if (current.media[privKey] !== undefined) mergedMedia[privKey] = current.media[privKey];
     }
     res.json(await saveAdminSettingsRaw(text(body.truewalletPhone, 24), mergedMedia, user.id));
@@ -1310,6 +1313,100 @@ export function registerBlueArcRoutes(app: Express) {
       memberCount: Array.isArray(members) ? members.length : 0,
       soldCount,
       recentPurchases,
+    });
+  }));
+
+  app.get(`${API}/admin/ai/state`, route(async (req, res) => {
+    await adminUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    const cfg = getAiConfig(settings.media);
+    const snapshots = getAiSnapshots(settings.media).map((s) => ({
+      id: s.id,
+      createdAt: s.createdAt,
+      summary: s.summary,
+      productCount: s.products.length,
+      categoryCount: s.categories.length,
+    }));
+    res.json({
+      config: {
+        model: cfg.model,
+        baseUrl: cfg.baseUrl,
+        hasCustomKey: Boolean(cfg.apiKey),
+      },
+      snapshots,
+    });
+  }));
+
+  app.put(`${API}/admin/ai/config`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const settings = await getAdminSettingsRaw();
+    const prev = getAiConfig(settings.media);
+    const nextCfg = {
+      model: text(body.model, 120) || prev.model,
+      baseUrl: text(body.baseUrl, 400) || prev.baseUrl,
+      apiKey: typeof body.apiKey === "string" && body.apiKey.trim() ? body.apiKey.trim() : prev.apiKey,
+    };
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __aiConfig: nextCfg }, user.id);
+    res.json({
+      config: {
+        model: nextCfg.model,
+        baseUrl: nextCfg.baseUrl,
+        hasCustomKey: Boolean(nextCfg.apiKey),
+      },
+    });
+  }));
+
+  app.post(`${API}/admin/ai/chat`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+    const messages = rawMessages
+      .filter((m): m is { role: "user" | "assistant"; content: string } =>
+        Boolean(m && typeof m === "object" && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+      )
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+    if (messages.length === 0) {
+      throw new BlueArcHttpError(400, "กรุณาพิมพ์คำสั่งให้ผู้ช่วย AI");
+    }
+    const result = await runAiAssistantChat(messages, user.id);
+    res.json(result);
+  }));
+
+  app.post(`${API}/admin/ai/snapshot`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const snap = await createStoreSnapshot(text(body.summary, 160) || "บันทึกจุดย้อนเวลาด้วยตนเอง", user.id);
+    res.json({
+      snapshot: {
+        id: snap.id,
+        createdAt: snap.createdAt,
+        summary: snap.summary,
+        productCount: snap.products.length,
+        categoryCount: snap.categories.length,
+      },
+    });
+  }));
+
+  app.post(`${API}/admin/ai/rollback/:id`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const id = text(req.params.id, 80);
+    if (!id) throw new BlueArcHttpError(400, "ไม่พบรหัสจุดย้อนเวลา");
+    const result = await rollbackToSnapshot(id, user.id);
+    res.json({
+      ok: true,
+      restoredSummary: result.restoredSummary,
+      snapshots: result.snapshots.map((s) => ({
+        id: s.id,
+        createdAt: s.createdAt,
+        summary: s.summary,
+        productCount: s.products.length,
+        categoryCount: s.categories.length,
+      })),
     });
   }));
 }
