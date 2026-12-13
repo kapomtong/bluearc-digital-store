@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   Bell,
   Check,
@@ -36,9 +36,12 @@ import {
   type PromoCodeType,
 } from "@/lib/bluearc-api";
 import {
+  defaultStoreMenus,
   defaultThemeConfig,
   parseMiniGamesConfig,
+  parseStoreMenus,
   parseStoreTheme,
+  type StoreMenuItemConfig,
   type StoreThemeConfig,
 } from "@/lib/store-config";
 

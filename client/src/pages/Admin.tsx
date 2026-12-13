@@ -89,6 +89,12 @@ export default function Admin() {
   const [reloadVersion, setReloadVersion] = useState(0);
   const activeLabel = nav.find((item) => item.id === section)?.label ?? "ภาพรวม";
   const notify = (text: string, error = false) => setNotice({ text, error });
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const retryAuth = async () => {
     setAuth("checking");
     try {
@@ -118,7 +124,14 @@ export default function Admin() {
     const load = async () => {
       setLoadError("");
       if (["products", "game-topup"].includes(section)) { setLoading(false); return; }
-      setLoading(true);
+      const hasCachedForSection =
+        (section === "overview" && summary !== null) ||
+        (section === "orders" && orders.length > 0) ||
+        (section === "members" && members.length > 0) ||
+        (["theme", "settings", "media", "mini-games", "integrations"].includes(section) && settings !== null) ||
+        (section === "stock" && settings !== null && adminProducts.length > 0) ||
+        (section === "wallet" && settings !== null && topups.length > 0);
+      if (!hasCachedForSection) setLoading(true);
       try {
         switch (section) {
           case "overview": setSummary(await bluearcApi.admin.summary()); break;
@@ -177,7 +190,7 @@ export default function Admin() {
     <main className="admin-main">
       <header className="admin-topbar"><div className="admin-top-left"><button className="admin-mobile-menu" onClick={() => setMobileNav(true)} aria-label="เปิดเมนู"><LayoutDashboard size={19} /></button><span className="admin-breadcrumb">หลังบ้าน <span>/</span> {activeLabel}</span><span className="ba-auth-pill"><i /> เชื่อมต่อบัญชีผู้ดูแลแล้ว</span></div><div className="admin-top-right"><span className="top-divider" /><span className="admin-top-avatar">{userName.slice(0, 1).toUpperCase() || "A"}</span><span className="admin-top-user">{userName}</span></div></header>
       <div className="admin-content">
-        {notice && <div className={`admin-toast ${notice.error ? "ba-toast-error" : ""}`} role="status"><Check size={16} />{notice.text}<button onClick={() => setNotice(null)} aria-label="ปิด"><X size={15} /></button></div>}
+        {notice && <div className={`admin-toast ${notice.error ? "ba-toast-error" : "ba-toast-success"}`} role="status">{notice.error ? <AlertCircle size={20} /> : <Check size={20} />}<span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="ปิด"><X size={16} /></button></div>}
         <div className="admin-page-heading"><div><span className="section-eyebrow">BLUEARC BACK OFFICE</span><h1>{activeLabel}</h1><p>{headingDescription(section)}</p></div><div className="admin-heading-actions">{section !== "products" && section !== "game-topup" && <button className="admin-date-btn" onClick={refresh} disabled={loading}><RefreshCw size={14} className={loading ? "ba-spin" : ""} /> รีเฟรชข้อมูล</button>}</div></div>
         {loadError && <div className="ba-error-panel" role="alert"><AlertCircle size={17} /><span>{loadError}</span><button className="admin-date-btn" onClick={refresh}>ลองใหม่</button></div>}
         {loading && <LoadingPanel />}
@@ -556,28 +569,88 @@ function MiniGamesAdminPanel({ settings, onSaved, onError }: { settings: AdminSe
   );
 }
 
-const mediaPresets: { key: ImageCropperPreset; label: string }[] = [
-  { key: "popup_announcement", label: "ประกาศป๊อปอัป · 1:1" }, { key: "logo", label: "โลโก้ · 1:1" },
-  { key: "profile_avatar", label: "รูปโปรไฟล์ · 1:1" }, { key: "topup_instructions", label: "วิธีเติมเงิน · 1:1" },
-  { key: "hero_slider", label: "สไลด์หน้าแรก · 4:1" }, { key: "announcement_list", label: "รายการประกาศ · 16:9" },
-  { key: "desktop_background", label: "พื้นหลังเดสก์ท็อป · 16:9" }, { key: "side_announcement", label: "ประกาศด้านข้าง · 1:2" },
-  { key: "help_button", label: "ปุ่มช่วยเหลือ · 2:1" }, { key: "tablet_background", label: "พื้นหลังแท็บเล็ต · 3:4" },
-  { key: "mobile_background", label: "พื้นหลังมือถือ · 9:16" },
+const mediaPresets: { key: ImageCropperPreset; label: string; ratio: string; where: string }[] = [
+  { key: "logo", label: "โลโก้ร้าน", ratio: "1:1 (512×512 px)", where: "แสดงที่มุมซ้ายบนของแถบเมนูร้าน และหน้าเข้าสู่ระบบ" },
+  { key: "hero_slider", label: "ภาพสไลด์หน้าแรก", ratio: "4:1 (2000×500 px)", where: "แบนเนอร์ใหญ่ด้านบนสุดของหน้าแรกหน้าร้าน" },
+  { key: "desktop_bg", label: "พื้นหลังหลัก (คอมพิวเตอร์)", ratio: "16:9 (1920×1080 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบนหน้าจอคอมพิวเตอร์" },
+  { key: "tablet_bg", label: "พื้นหลังหลัก (แท็บเล็ต)", ratio: "3:4 (1024×1366 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบน iPad / Tablet" },
+  { key: "mobile_bg", label: "พื้นหลังหลัก (มือถือ)", ratio: "9:16 (1080×1920 px)", where: "ภาพพื้นหลังหน้าเว็บเมื่อเปิดบนโทรศัพท์มือถือ" },
+  { key: "side_banner", label: "ประกาศด้านข้าง", ratio: "1:2 (500×1000 px)", where: "แบนเนอร์แนวตั้งสำหรับประกาศโปรโมชันด้านข้าง" },
+  { key: "help_banner", label: "ปุ่มช่วยเหลือ / ติดต่อแอดมิน", ratio: "2:1 (1000×500 px)", where: "ภาพปุ่มช่วยเหลือและช่องทางติดต่อผู้ดูแล" },
+  { key: "category_banner", label: "แบนเนอร์หมวดหมู่สินค้า", ratio: "164:45 (1640×450 px)", where: "แบนเนอร์หัวข้อด้านบนเมื่อลูกค้ากดเลือกหมวดหมู่" },
 ];
-function MediaStudio({ settings, onSaved, notify }: { settings: AdminSettings; onSaved: (settings: AdminSettings) => void; notify: (message: string, error?: boolean) => void }) {
-  const [preset, setPreset] = useState<ImageCropperPreset>("hero_slider");
+
+function MediaStudio({ settings, onSaved, notify }: { settings: AdminSettings; onSaved: (next: AdminSettings) => void; notify: (message: string, error?: boolean) => void }) {
+  const [preset, setPreset] = useState<ImageCropperPreset>("logo");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const handleCrop = async (result: ImageCropperResult) => {
-    if (busy) return; setBusy(true);
+
+  const activeSlot = mediaPresets.find((p) => p.key === preset) || mediaPresets[0];
+
+  const handleCrop = async (result: { dataUrl: string; dimensions: { width: number; height: number }; crop: { x: number; y: number; width: number; height: number } }) => {
+    setBusy(true);
     try {
-      const uploaded = await bluearcApi.admin.uploadAsset({ slot: preset, preset, dataUrl: result.dataUrl, dimensions: { width: result.width, height: result.height }, crop: result.crop });
+      const uploaded = await bluearcApi.admin.uploadAsset({ slot: preset, preset, dataUrl: result.dataUrl, dimensions: result.dimensions, crop: result.crop });
       const saved = await bluearcApi.admin.saveSettings({ media: { ...settings.media, [preset]: uploaded.asset.url } });
-      onSaved(saved); setFile(null); notify("อัปโหลดและบันทึกภาพในคลัง Supabase แล้ว");
-    } catch (cause) { notify(errorMessage(cause), true); }
-    finally { setBusy(false); }
+      onSaved(saved);
+      setFile(null);
+      notify(`บันทึกภาพ "${activeSlot.label}" เรียบร้อยแล้ว`);
+    } catch (cause) {
+      notify(errorMessage(cause), true);
+    } finally {
+      setBusy(false);
+    }
   };
-  return <section className="admin-card ba-media-studio"><div className="admin-card-heading"><div><h2>คลังภาพและสตูดิโอครอป</h2><p>เลือก preset ครอปภาพ แล้วบันทึกผ่าน Admin API ไปยัง Supabase Storage</p></div><Boxes size={18} className="ba-blue-icon" /></div><div className="ba-media-controls"><label>ชนิดภาพ<select value={preset} onChange={(event) => setPreset(event.target.value as ImageCropperPreset)}>{mediaPresets.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label><label className="image-upload-button"><span>เลือกภาพเพื่อครอป</span><input type="file" accept="image/*" onChange={(event) => { setFile(event.target.files?.[0] ?? null); event.target.value = ""; }} /></label></div>{typeof settings.media[preset] === "string" && settings.media[preset] ? <div className="ba-media-preview"><img src={settings.media[preset] as string} alt={`ภาพ ${preset} ที่บันทึกไว้`} /><span>ภาพปัจจุบันจากระบบ</span></div> : <EmptyState title="ยังไม่มีภาพในตำแหน่งนี้" detail="เลือกไฟล์เพื่อครอปและบันทึกภาพจริง" />}{file && <ImageCropper file={file} preset={preset} onCancel={() => setFile(null)} onSave={(result) => void handleCrop(result)} />}{busy && <div className="ba-inline-busy"><LoaderCircle size={15} className="ba-spin" /> กำลังอัปโหลดและบันทึก…</div>}</section>;
+
+  return (
+    <section className="admin-card ba-media-studio">
+      <div className="admin-card-heading">
+        <div>
+          <h2>คลังภาพประจำตำแหน่งบนเว็บ</h2>
+          <p>กดเลือกตำแหน่งที่ต้องการเปลี่ยนภาพ ด้านล่างจะบอกชัดเจนว่าภาพนั้นไปแสดงตรงไหนของหน้าร้าน</p>
+        </div>
+        <Boxes size={18} className="ba-blue-icon" />
+      </div>
+
+      <div className="ba-media-slot-grid">
+        {mediaPresets.map((item) => {
+          const url = typeof settings.media[item.key] === "string" ? (settings.media[item.key] as string) : "";
+          const isSelected = preset === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              className={isSelected ? "ba-media-slot-card is-selected" : "ba-media-slot-card"}
+              onClick={() => setPreset(item.key)}
+            >
+              <div className="ba-media-slot-thumb">
+                {url ? <img src={url} alt={item.label} /> : <span>ยังไม่มีภาพ</span>}
+              </div>
+              <div className="ba-media-slot-info">
+                <strong>{item.label}</strong>
+                <em className="ba-ratio-badge">{item.ratio}</em>
+                <small>{item.where}</small>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="ba-media-active-bar">
+        <div>
+          <strong>ตำแหน่งที่เลือก: {activeSlot.label}</strong>
+          <small>{activeSlot.where} · ขนาดแนะนำ {activeSlot.ratio}</small>
+        </div>
+        <label className="image-upload-button">
+          <span>เลือกรูปภาพเพื่อครอป & บันทึก</span>
+          <input type="file" accept="image/*" onChange={(event) => { setFile(event.target.files?.[0] ?? null); event.target.value = ""; }} />
+        </label>
+      </div>
+
+      {file && <ImageCropper file={file} preset={preset} onCancel={() => setFile(null)} onSave={(result) => void handleCrop(result)} />}
+      {busy && <div className="ba-inline-busy"><LoaderCircle size={15} className="ba-spin" /> กำลังอัปโหลดและบันทึก…</div>}
+    </section>
+  );
 }
 
 function AuditPanel({ entries, query, setQuery }: { entries: AdminAuditEntry[]; query: string; setQuery: (value: string) => void }) {
