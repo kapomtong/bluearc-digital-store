@@ -246,7 +246,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const bluearcApi = {
-  getMe: () => request<{ user: BlueArcUser | null; isAdmin: boolean }>("/auth/me"),
+  getMe: () => request<{ user: BlueArcUser | null; isAdmin: boolean; personalDiscount?: PersonalDiscount | null }>("/auth/me"),
+  updateProfile: (input: { displayName?: string; email?: string; newPassword?: string }) => request<{ user: BlueArcUser }>("/auth/profile", { method: "PATCH", body: JSON.stringify(input) }),
   signUp: (email: string, password: string, displayName: string) => request<{ user: BlueArcUser | null; confirmationRequired: boolean; message?: string }>("/auth/signup", { method: "POST", body: JSON.stringify({ email, password, displayName }) }),
   signIn: (email: string, password: string) => request<{ user: BlueArcUser; isAdmin: boolean }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   signOut: async () => {
@@ -257,7 +258,7 @@ export const bluearcApi = {
   getCatalog: () => request<StoreCatalog>("/catalog"),
   getWallet: () => request<WalletView>("/wallet"),
   getOrders: () => request<BlueArcOrder[]>("/orders"),
-  checkout: (input: { productId: string; quantity: number; requestKey: string; targetAccount?: string; targetServer?: string; promoCode?: string }) => request<{ order: BlueArcOrder; discountCashback?: number }>("/orders/checkout", { method: "POST", body: JSON.stringify(input) }),
+  checkout: (input: { productId: string; quantity: number; requestKey: string; targetAccount?: string; targetServer?: string; promoCode?: string }) => request<{ order: BlueArcOrder; discountCashback?: number; vipDiscount?: number }>("/orders/checkout", { method: "POST", body: JSON.stringify(input) }),
   redeemCode: (code: string) => request<{ type: PromoCodeType; value: number; code: string; newBalance?: number | null; freeSpins?: number | null; message: string }>("/codes/redeem", { method: "POST", body: JSON.stringify({ code }) }),
   getMiniGameStatus: () => request<{ freeSpins: number }>("/minigames/status"),
   playMiniGame: (gameId: string) => request<MiniGamePlayResult>("/minigames/play", { method: "POST", body: JSON.stringify({ gameId }) }),
@@ -276,6 +277,18 @@ export const bluearcApi = {
     orders: () => request<BlueArcOrder[]>("/admin/orders"),
     updateOrder: (id: string, status: string, fulfillmentNote: string) => request<{ id: string; status: string }>(`/admin/orders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, fulfillmentNote }) }),
     members: () => request<AdminMember[]>("/admin/members"),
+    updateMember: (userId: string, body: {
+      displayName?: string;
+      email?: string;
+      newPassword?: string;
+      balanceMode?: "none" | "add" | "deduct" | "set";
+      balanceAmount?: number;
+      balanceNote?: string;
+      discountPercent?: number;
+      discountEnabled?: boolean;
+      discountNote?: string;
+    }) => request<{ members: AdminMember[] }>(`/admin/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(body) }),
+    bulkDiscount: (body: { userIds: string[]; percent: number; enabled: boolean; note?: string }) => request<{ members: AdminMember[] }>("/admin/members/bulk-discount", { method: "POST", body: JSON.stringify(body) }),
     topups: () => request<AdminTopup[]>("/admin/topups"),
     reconcileTopup: (id: string, resolution: "success" | "error", amount: number | null, note: string) => request<{ status: string; amount?: number; id?: string }>(`/admin/topups/${encodeURIComponent(id)}/reconcile`, { method: "PATCH", body: JSON.stringify({ resolution, amount, note }) }),
     audit: () => request<AdminAuditEntry[]>("/admin/audit"),

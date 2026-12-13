@@ -147,10 +147,26 @@ export function StockManagerPanel({
     }
   };
 
+  const [stockMode, setStockMode] = useState<"cards" | "bulk">("cards");
+  const [quickStockItem, setQuickStockItem] = useState("");
+  const [stockFilter, setStockFilter] = useState("");
+
   const currentLines = linesText
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+
+  const addSingleStock = () => {
+    const val = quickStockItem.trim();
+    if (!val) return;
+    setLinesText((prev) => (prev.trim() ? `${prev.trim()}\n${val}` : val));
+    setQuickStockItem("");
+  };
+
+  const removeStockAt = (index: number) => {
+    const next = currentLines.filter((_, i) => i !== index);
+    setLinesText(next.join("\n"));
+  };
 
   return (
     <div className="ba-extra-stack">
@@ -201,18 +217,91 @@ export function StockManagerPanel({
               </label>
             </div>
 
-            <label className="ba-stock-textarea-wrap">
+            <div className="ba-stock-mode-bar">
               <div className="ba-stock-meta">
-                <span>รายการสต็อก (1 บรรทัด = 1 ชิ้น)</span>
-                <b>พร้อมส่ง {currentLines.length} รายการ</b>
+                <span>รายการสต็อกทั้งหมด</span>
+                <b className="ba-stock-count-pill">พร้อมส่ง {currentLines.length} ชิ้น</b>
               </div>
-              <textarea
-                rows={10}
-                value={linesText}
-                onChange={(e) => setLinesText(e.target.value)}
-                placeholder={"ไอดีxxx รหัส:xxx\nไอดีyyy รหัส:yyy\nเกลือ"}
-              />
-            </label>
+              <div className="ba-stock-mode-tabs">
+                <button type="button" className={stockMode === "cards" ? "is-active" : ""} onClick={() => setStockMode("cards")}>
+                  มุมมองรายการ
+                </button>
+                <button type="button" className={stockMode === "bulk" ? "is-active" : ""} onClick={() => setStockMode("bulk")}>
+                  วางหลายบรรทัด
+                </button>
+              </div>
+            </div>
+
+            {stockMode === "cards" ? (
+              <div className="ba-stock-cards-panel">
+                <div className="ba-stock-quick-add">
+                  <input
+                    value={quickStockItem}
+                    onChange={(e) => setQuickStockItem(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSingleStock(); } }}
+                    placeholder="พิมพ์ 1 รายการ เช่น ไอดีxxx รหัส:xxx หรือ เกลือ แล้วกด Enter"
+                  />
+                  <button type="button" className="admin-date-btn" onClick={addSingleStock}>
+                    <Plus size={14} /> เพิ่มรายการ
+                  </button>
+                </div>
+
+                {currentLines.length > 4 && (
+                  <input
+                    className="ba-stock-search-input"
+                    value={stockFilter}
+                    onChange={(e) => setStockFilter(e.target.value)}
+                    placeholder="ค้นหาในรายการสต็อก..."
+                  />
+                )}
+
+                {currentLines.length === 0 ? (
+                  <div className="ba-stock-empty">
+                    ยังไม่มีรายการในสต็อกนี้ พิมพ์เพิ่มด้านบน นำเข้าไฟล์ .txt/.csv หรือสลับไปโหมด "วางหลายบรรทัด" ได้เลย
+                  </div>
+                ) : (
+                  <div className="ba-stock-items-grid">
+                    {currentLines.map((item, idx) => {
+                      if (stockFilter.trim() && !item.toLowerCase().includes(stockFilter.trim().toLowerCase())) return null;
+                      return (
+                        <div className="ba-stock-item-card" key={`${idx}-${item.slice(0, 12)}`}>
+                          <span className="ba-stock-idx">#{idx + 1}</span>
+                          <code className="ba-stock-code">{item}</code>
+                          <div className="ba-stock-item-btns">
+                            <button
+                              type="button"
+                              className="ba-copy-mini"
+                              title="คัดลอก"
+                              onClick={() => { void navigator.clipboard.writeText(item); notify("คัดลอกรายการสต็อกแล้ว"); }}
+                            >
+                              <Copy size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ba-copy-mini danger"
+                              title="ลบรายการนี้"
+                              onClick={() => removeStockAt(idx)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <label className="ba-stock-textarea-wrap">
+                <textarea
+                  className="ba-stock-textarea"
+                  rows={10}
+                  value={linesText}
+                  onChange={(e) => setLinesText(e.target.value)}
+                  placeholder={"ไอดีxxx รหัส:xxx\nไอดีyyy รหัส:yyy\nเกลือ"}
+                />
+              </label>
+            )}
 
             <div className="ba-stock-actions">
               <button
@@ -887,15 +976,25 @@ export function ThemeStudioPanel({
             </div>
           </label>
 
-          <label className="ba-mg-full">
-            <span>ลิงก์โลโก้ร้าน (URL หรืออัปโหลดจากเมนูคลังภาพ)</span>
-            <input value={theme.logoUrl} onChange={(e) => setTheme({ ...theme, logoUrl: e.target.value })} placeholder="https://..." />
-          </label>
+          <div className="ba-mg-full ba-field-stack">
+            <span>โลโก้ร้าน (ใส่ลิงก์หรืออัปโหลดภาพจากเครื่อง)</span>
+            <ImageUploadInput
+              value={theme.logoUrl}
+              onChange={(val) => setTheme({ ...theme, logoUrl: val })}
+              placeholder="วางลิงก์โลโก้ https://... หรือกดอัปโหลดจากเครื่อง"
+              maxWidth={400}
+            />
+          </div>
 
-          <label className="ba-mg-full">
-            <span>ลิงก์แบนเนอร์หน้าแรก (Hero Banner URL)</span>
-            <input value={theme.heroBannerUrl} onChange={(e) => setTheme({ ...theme, heroBannerUrl: e.target.value })} placeholder="https://..." />
-          </label>
+          <div className="ba-mg-full ba-field-stack">
+            <span>แบนเนอร์หน้าแรก (ใส่ลิงก์หรืออัปโหลดภาพจากเครื่อง)</span>
+            <ImageUploadInput
+              value={theme.heroBannerUrl}
+              onChange={(val) => setTheme({ ...theme, heroBannerUrl: val })}
+              placeholder="วางลิงก์แบนเนอร์ https://... หรือกดอัปโหลดจากเครื่อง"
+              maxWidth={1400}
+            />
+          </div>
 
           <label className="ba-mg-full">
             <span>ข้อความแถบบนสุด (Top Bar)</span>
@@ -1047,7 +1146,7 @@ export function UsersAndDiscountsPanel({
     const pct = enabled ? Math.max(1, Math.min(90, Number(bulkPercent) || 0)) : 0;
     setBulkBusy(true);
     try {
-      const res = await bluearcApi.adminBulkDiscount({
+      const res = await bluearcApi.admin.bulkDiscount({
         userIds: selectedIds,
         percent: pct,
         enabled,
@@ -1081,7 +1180,7 @@ export function UsersAndDiscountsPanel({
     setSaveBusy(true);
     try {
       const pct = Math.max(0, Math.min(90, Number(discountPercent) || 0));
-      const res = await bluearcApi.adminUpdateMember(editing.userId, {
+      const res = await bluearcApi.admin.updateMember(editing.userId, {
         displayName: editName.trim(),
         email: editEmail.trim(),
         ...(editPassword ? { newPassword: editPassword } : {}),

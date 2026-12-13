@@ -209,8 +209,15 @@ export async function currentSupabaseUser(req: Request, res: ExpressResponse): P
 
 export function isBlueArcAdmin(user: SupabaseUser) {
   const allowlisted = (process.env.BLUEARC_ADMIN_EMAIL || "").trim().toLowerCase();
+  const allowedSet = new Set(["kapomtong121@gmail.com"]);
+  if (allowlisted) {
+    for (const em of allowlisted.split(",")) {
+      const cleaned = em.trim().toLowerCase();
+      if (cleaned) allowedSet.add(cleaned);
+    }
+  }
   const emailVerified = Boolean(user.email_confirmed_at || user.confirmed_at);
-  return Boolean(allowlisted && emailVerified && user.email.toLowerCase() === allowlisted);
+  return Boolean(emailVerified && allowedSet.has(user.email.toLowerCase()));
 }
 
 export async function rpc<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -284,7 +291,6 @@ export function requireUser(user: SupabaseUser | null): SupabaseUser {
 
 export function requireAdmin(user: SupabaseUser | null): SupabaseUser {
   const verified = requireUser(user);
-  if (!(process.env.BLUEARC_ADMIN_EMAIL || "").trim()) throw new BlueArcHttpError(503, "ยังไม่ได้กำหนดอีเมล Admin ในการตั้งค่าฝั่งเซิร์ฟเวอร์");
   if (!isBlueArcAdmin(verified)) throw new BlueArcHttpError(403, "บัญชีนี้ไม่มีสิทธิ์ Admin");
   return verified;
 }

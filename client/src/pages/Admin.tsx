@@ -11,6 +11,7 @@ import { ImageCropper, type ImageCropperPreset, type ImageCropperResult } from "
 import { bluearcApi, type AdminAuditEntry, type AdminMember, type AdminSettings, type AdminSummary, type AdminTopup, type BlueArcOrder } from "@/lib/bluearc-api";
 import { parseMiniGamesConfig, parseStoreContact, type AdminMiniGame, type AdminMiniGamesConfig } from "@/lib/store-config";
 import { Bell, Layers, Palette, Plus, Trash2 } from "lucide-react";
+import { ImageUploadInput } from "@/components/admin/ImageUploadInput";
 import { FinanceAndCodesPanel, NotificationsPanel, StockManagerPanel, ThemeStudioPanel, UsersAndDiscountsPanel } from "@/components/admin/AdminExtraPanels";
 import type { BlueArcProduct } from "@/lib/bluearc-api";
 
@@ -46,7 +47,31 @@ function AdminBrand() {
 }
 
 export default function Admin() {
-  const [section, setSection] = useState<Section>("overview");
+  const readTabFromUrl = (): Section => {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get("tab") as Section | null;
+  return tab && nav.some((n) => n.id === tab) ? tab : "overview";
+};
+
+  const [section, setSection] = useState<Section>(() => readTabFromUrl());
+
+  useEffect(() => {
+    const onPopState = () => {
+      setSection(readTabFromUrl());
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const navigateSection = (next: Section) => {
+    setSection(next);
+    setMobileNav(false);
+    setNotice(null);
+    setQuery("");
+    if (readTabFromUrl() !== next) {
+      window.history.pushState({ adminTab: next }, "", `/admin?tab=${encodeURIComponent(next)}`);
+    }
+  };
   const [mobileNav, setMobileNav] = useState(false);
   const [query, setQuery] = useState("");
   const [auth, setAuth] = useState<"checking" | "ready" | "unauthenticated" | "denied" | "error">("checking");
@@ -145,7 +170,7 @@ export default function Admin() {
       <div className="admin-sidebar-brand"><Link href="/" className="admin-brand-link"><AdminBrand /></Link><button className="admin-close-nav" onClick={() => setMobileNav(false)} aria-label="ปิดเมนู"><X size={18} /></button></div>
       <div className="store-switcher"><span className="store-switcher-icon">BA</span><span><b>BlueArc Store</b><small>ระบบจัดการร้าน</small></span><ChevronDown size={14} /></div>
       <span className="sidebar-section-label">เมนูหลัก</span>
-      <nav className="admin-nav">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={`admin-nav-item ${section === id ? "active" : ""}`} onClick={() => { setSection(id); setMobileNav(false); setNotice(null); setQuery(""); }}><Icon size={17} /><span>{label}</span></button>)}</nav>
+      <nav className="admin-nav">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={`admin-nav-item ${section === id ? "active" : ""}`} onClick={() => navigateSection(id)}><Icon size={17} /><span>{label}</span></button>)}</nav>
       <div className="sidebar-bottom"><Link href="/" className="admin-nav-item"><LifeBuoy size={17} /><span>กลับหน้าร้าน</span></Link><div className="admin-user-card"><span className="user-avatar">{userName.slice(0, 1).toUpperCase() || "A"}</span><span><b>{userName || "ผู้ดูแล"}</b><small>ผู้ดูแลระบบ</small></span><ShieldCheck size={16} /></div></div>
     </aside>
     {mobileNav && <button className="admin-nav-scrim" aria-label="ปิดเมนู" onClick={() => setMobileNav(false)} />}
@@ -492,11 +517,12 @@ function MiniGamesAdminPanel({ settings, onSaved, onError }: { settings: AdminSe
                         placeholder="%"
                         title="โอกาสออก (%)"
                       />
-                      <input
+                      <ImageUploadInput
+                        compact
                         value={prize.imageUrl || ""}
-                        onChange={(e) => updatePrize(game.id, prize.id, { imageUrl: e.target.value })}
-                        placeholder="ลิงก์รูปภาพรางวัล (https://...)"
-                        maxLength={400}
+                        onChange={(val) => updatePrize(game.id, prize.id, { imageUrl: val })}
+                        placeholder="ลิงก์หรืออัปโหลดภาพ"
+                        maxWidth={500}
                       />
                       <input
                         value={prize.rewardNote}

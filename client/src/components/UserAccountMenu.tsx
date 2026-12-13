@@ -1,0 +1,499 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link } from "wouter";
+import {
+  ArrowLeftRight,
+  BadgePercent,
+  Check,
+  ChevronDown,
+  Coins,
+  KeyRound,
+  Loader2,
+  LogOut,
+  PackageCheck,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Ticket,
+  UserCheck,
+  Wallet,
+  X,
+} from "lucide-react";
+import { bluearcApi, type BlueArcUser, type PersonalDiscount } from "@/lib/bluearc-api";
+import { getPasswordStrength } from "@/lib/password-strength";
+
+interface SavedAccountItem {
+  email: string;
+  displayName?: string | null;
+  lastUsedAt: string;
+}
+
+const SAVED_ACCOUNTS_KEY = "bluearc_saved_accounts_v1";
+
+function readSavedAccounts(): SavedAccountItem[] {
+  try {
+    const raw = window.localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is SavedAccountItem => Boolean(x && typeof x.email === "string")) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAccountToHistory(user: BlueArcUser) {
+  try {
+    const current = readSavedAccounts().filter((a) => a.email.toLowerCase() !== user.email.toLowerCase());
+    const next: SavedAccountItem[] = [
+      { email: user.email, displayName: user.displayName, lastUsedAt: new Date().toISOString() },
+      ...current,
+    ].slice(0, 6);
+    window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+  } catch {
+    undefined;
+  }
+}
+
+function money(value: number) {
+  return new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+}
+
+interface UserAccountMenuProps {
+  user: BlueArcUser;
+  isAdmin: boolean;
+  walletBalance: number | null;
+  freeSpins: number;
+  personalDiscount: PersonalDiscount | null;
+  onUserUpdated: (nextUser: BlueArcUser) => void;
+  onAccountSwitched: () => void;
+  onNavigateWallet: () => void;
+  onNavigateOrders: () => void;
+  onNavigateMiniGames: () => void;
+  onSignOut: () => Promise<void>;
+  notify: (message: string) => void;
+}
+
+export function UserAccountMenu({
+  user,
+  isAdmin,
+  walletBalance,
+  freeSpins,
+  personalDiscount,
+  onUserUpdated,
+  onAccountSwitched,
+  onNavigateWallet,
+  onNavigateOrders,
+  onNavigateMiniGames,
+  onSignOut,
+  notify,
+}: UserAccountMenuProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<"settings" | "perks" | "switch" | null>(null);
+  const [settingsTab, setSettingsTab] = useState<"profile" | "password">("profile");
+
+  const [displayName, setDisplayName] = useState(user.displayName || "");
+  const [email, setEmail] = useState(user.email);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountItem[]>(() => readSavedAccounts());
+  const [switchEmail, setSwitchEmail] = useState("");
+  const [switchPassword, setSwitchPassword] = useState("");
+  const [switchBusy, setSwitchBusy] = useState(false);
+  const [switchError, setSwitchError] = useState("");
+
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    saveAccountToHistory(user);
+    setSavedAccounts(readSavedAccounts());
+    setDisplayName(user.displayName || "");
+    setEmail(user.email);
+  }, [user]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onOutside);
+    return () => window.removeEventListener("mousedown", onOutside);
+  }, [menuOpen]);
+
+  const strength = useMemo(() => {
+    const s = getPasswordStrength(newPassword);
+    const color = s.score < 30 ? "#ef4444" : s.score < 50 ? "#f59e0b" : s.score < 75 ? "#0ea5e9" : "#10b981";
+    return { ...s, color };
+  }, [newPassword]);
+  const hasAdminAccess = isAdmin || user.email.trim().toLowerCase() === "kapomtong121@gmail.com";
+  const shortName = user.displayName?.trim() || user.email.split("@")[0] || "สมาชิก";
+  const initial = shortName.slice(0, 1).toUpperCase();
+
+  const openModal = (modal: "settings" | "perks" | "switch", tab: "profile" | "password" = "profile") => {
+    setMenuOpen(false);
+    setSaveError("");
+    setSwitchError("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setSettingsTab(tab);
+    setActiveModal(modal);
+  };
+
+  const handleSaveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaveError("");
+    if (settingsTab === "password") {
+      if (newPassword.length < 6) {
+        setSaveError("รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setSaveError("รหัสผ่านทั้งสองช่องไม่ตรงกัน");
+        return;
+      }
+    }
+    setSaveBusy(true);
+    try {
+      const payload = settingsTab === "profile"
+        ? { displayName: displayName.trim(), email: email.trim() }
+        : { newPassword };
+      const res = await bluearcApi.updateProfile(payload);
+      onUserUpdated(res.user);
+      setActiveModal(null);
+      notify(settingsTab === "profile" ? "อัปเดตโปรไฟล์และอีเมลเรียบร้อยแล้ว" : "เปลี่ยนรหัสผ่านใหม่เรียบร้อยแล้ว");
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : "ไม่สามารถบันทึกข้อมูลได้");
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
+  const handleSwitchLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!switchEmail.trim() || !switchPassword) {
+      setSwitchError("กรุณากรอกอีเมลและรหัสผ่านให้ครบ");
+      return;
+    }
+    setSwitchBusy(true);
+    setSwitchError("");
+    try {
+      const res = await bluearcApi.signIn(switchEmail.trim(), switchPassword);
+      onUserUpdated(res.user);
+      onAccountSwitched();
+      setActiveModal(null);
+      setSwitchPassword("");
+      notify(`สลับมาใช้บัญชี ${res.user.displayName || res.user.email} แล้ว`);
+    } catch (cause) {
+      setSwitchError(cause instanceof Error ? cause.message : "เข้าสู่ระบบไม่สำเร็จ");
+    } finally {
+      setSwitchBusy(false);
+    }
+  };
+
+  const removeSavedAccount = (targetEmail: string) => {
+    const next = savedAccounts.filter((a) => a.email.toLowerCase() !== targetEmail.toLowerCase());
+    setSavedAccounts(next);
+    try {
+      window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+    } catch {
+      undefined;
+    }
+  };
+
+  return (
+    <div className="user-account-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="user-trigger-pill"
+        onClick={() => setMenuOpen((prev) => !prev)}
+        aria-expanded={menuOpen}
+      >
+        <span className="user-avatar-dot">{initial}</span>
+        <span className="user-trigger-text">
+          <strong>{shortName}</strong>
+          {personalDiscount && personalDiscount.percent > 0 && (
+            <span className="user-vip-mini">-{personalDiscount.percent}%</span>
+          )}
+        </span>
+        <ChevronDown size={14} className={menuOpen ? "user-chev-open" : ""} />
+      </button>
+
+      {menuOpen && (
+        <div className="user-dropdown-card" role="menu">
+          <div className="user-dropdown-head">
+            <div className="user-avatar-lg">{initial}</div>
+            <div className="user-head-info">
+              <strong>{user.displayName || shortName}</strong>
+              <small>{user.email}</small>
+              <div className="user-role-row">
+                <span className="user-role-chip">{hasAdminAccess ? "ผู้ดูแลร้าน" : "สมาชิก BlueArc"}</span>
+                {personalDiscount && personalDiscount.percent > 0 && (
+                  <span className="user-perk-chip">ลดทั้งร้าน {personalDiscount.percent}%</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="user-stats-grid">
+            <button type="button" className="user-stat-box" onClick={() => { setMenuOpen(false); onNavigateWallet(); }}>
+              <span><Wallet size={13} /> ยอดเงิน</span>
+              <strong>{walletBalance === null ? "…" : money(walletBalance)}</strong>
+            </button>
+            <button type="button" className="user-stat-box" onClick={() => { setMenuOpen(false); onNavigateMiniGames(); }}>
+              <span><Coins size={13} /> พอยต์ / สุ่มฟรี</span>
+              <strong>{freeSpins} สิทธิ์</strong>
+            </button>
+          </div>
+
+          <div className="user-menu-list">
+            <button type="button" className="user-menu-item" onClick={() => openModal("perks")}>
+              <BadgePercent size={16} />
+              <span>เช็คพอยต์ & สิทธิ์ส่วนลดของฉัน</span>
+              {personalDiscount && personalDiscount.percent > 0 && <em className="user-menu-badge">-{personalDiscount.percent}%</em>}
+            </button>
+            <button type="button" className="user-menu-item" onClick={() => openModal("settings", "profile")}>
+              <Settings size={16} />
+              <span>ตั้งค่าโปรไฟล์ & อีเมล</span>
+            </button>
+            <button type="button" className="user-menu-item" onClick={() => openModal("settings", "password")}>
+              <KeyRound size={16} />
+              <span>เปลี่ยนรหัสผ่าน</span>
+            </button>
+            <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); onNavigateWallet(); }}>
+              <Ticket size={16} />
+              <span>เติมเงิน / ใส่โค้ดรางวัล</span>
+            </button>
+            <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); onNavigateOrders(); }}>
+              <PackageCheck size={16} />
+              <span>ประวัติคำสั่งซื้อ</span>
+            </button>
+            {hasAdminAccess && (
+              <Link href="/admin" className="user-menu-item user-menu-admin" onClick={() => setMenuOpen(false)}>
+                <ShieldCheck size={16} />
+                <span>เข้าหน้าจัดการร้าน (หลังบ้าน)</span>
+              </Link>
+            )}
+          </div>
+
+          <div className="user-menu-footer">
+            <button type="button" className="user-footer-btn" onClick={() => openModal("switch")}>
+              <ArrowLeftRight size={14} /> สลับบัญชี
+            </button>
+            <button type="button" className="user-footer-btn danger" onClick={() => { setMenuOpen(false); void onSignOut(); }}>
+              <LogOut size={14} /> ออกจากระบบ
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeModal === "perks" && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setActiveModal(null)}>
+          <div className="modal-card user-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>พอยต์และสิทธิ์พิเศษของคุณ</h3>
+              <button type="button" className="icon-button" onClick={() => setActiveModal(null)} aria-label="ปิด">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="user-perks-list">
+              <div className={`user-perk-box ${personalDiscount && personalDiscount.percent > 0 ? "is-active" : ""}`}>
+                <div className="user-perk-icon"><BadgePercent size={20} /></div>
+                <div>
+                  <strong>ส่วนลดพิเศษทั้งร้าน</strong>
+                  {personalDiscount && personalDiscount.percent > 0 ? (
+                    <p>คุณได้รับสิทธิ์ <b>ลดทั้งร้าน {personalDiscount.percent}%</b> ทุกคำสั่งซื้อ (คืนเงินส่วนลดเข้ากระเป๋าอัตโนมัติ){personalDiscount.note ? ` · ${personalDiscount.note}` : ""}</p>
+                  ) : (
+                    <p>ยังไม่มีส่วนลดเฉพาะบุคคลในขณะนี้ (สามารถใช้โค้ดส่วนลดในหน้าชำระเงินได้ตามปกติ)</p>
+                  )}
+                </div>
+              </div>
+
+              <div className={`user-perk-box ${freeSpins > 0 ? "is-active" : ""}`}>
+                <div className="user-perk-icon"><Sparkles size={20} /></div>
+                <div>
+                  <strong>พอยต์สุ่มมินิเกมฟรี</strong>
+                  <p>คงเหลือ <b>{freeSpins} ครั้ง</b> · ใช้สุ่มในหมวดมินิเกมได้ฟรีทันทีโดยไม่หักเงินในกระเป๋า</p>
+                </div>
+              </div>
+
+              <div className="user-perk-box is-active">
+                <div className="user-perk-icon"><UserCheck size={20} /></div>
+                <div>
+                  <strong>สถานะบัญชีสมาชิก</strong>
+                  <p>บัญชี <b>{user.email}</b> ยืนยันตัวตนแล้ว · พร้อมสะสมสิทธิ์และรับสินค้าอัตโนมัติ</p>
+                </div>
+              </div>
+            </div>
+            <div className="user-modal-actions">
+              <button type="button" className="outline-button" onClick={() => { setActiveModal(null); onNavigateMiniGames(); }}>
+                ไปหน้ามินิเกม
+              </button>
+              <button type="button" className="primary-button" onClick={() => { setActiveModal(null); onNavigateWallet(); }}>
+                ใส่โค้ดเพิ่มสิทธิ์
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeModal === "settings" && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setActiveModal(null)}>
+          <div className="modal-card user-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>ตั้งค่าบัญชีผู้ใช้</h3>
+              <button type="button" className="icon-button" onClick={() => setActiveModal(null)} aria-label="ปิด">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="user-modal-tabs">
+              <button type="button" className={settingsTab === "profile" ? "is-active" : ""} onClick={() => { setSettingsTab("profile"); setSaveError(""); }}>
+                โปรไฟล์ & อีเมล
+              </button>
+              <button type="button" className={settingsTab === "password" ? "is-active" : ""} onClick={() => { setSettingsTab("password"); setSaveError(""); }}>
+                เปลี่ยนรหัสผ่าน
+              </button>
+            </div>
+
+            <form className="user-settings-form" onSubmit={(e) => void handleSaveProfile(e)}>
+              {settingsTab === "profile" ? (
+                <>
+                  <label>
+                    <span>ชื่อที่แสดงในร้าน</span>
+                    <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="ชื่อเล่นหรือชื่อของคุณ" maxLength={80} />
+                  </label>
+                  <label>
+                    <span>อีเมลบัญชี</span>
+                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label>
+                    <span>รหัสผ่านใหม่</span>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="อย่างน้อย 6 ตัวอักษร"
+                    />
+                  </label>
+                  {newPassword && (
+                    <div className="user-strength-box">
+                      <div className="user-strength-head">
+                        <span>ความปลอดภัยรหัสผ่าน</span>
+                        <b>{strength.score}% ({strength.label})</b>
+                      </div>
+                      <div className="user-strength-track">
+                        <div className="user-strength-fill" style={{ width: `${strength.score}%`, background: strength.color }} />
+                      </div>
+                    </div>
+                  )}
+                  <label>
+                    <span>ยืนยันรหัสผ่านใหม่อีกครั้ง</span>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="พิมพ์รหัสผ่านใหม่อีกครั้ง"
+                    />
+                  </label>
+                </>
+              )}
+
+              {saveError && <p className="user-form-error" role="alert">{saveError}</p>}
+
+              <div className="user-modal-actions">
+                <button type="button" className="outline-button" onClick={() => setActiveModal(null)}>ยกเลิก</button>
+                <button type="submit" className="primary-button" disabled={saveBusy}>
+                  {saveBusy ? <Loader2 size={15} className="spin-icon" /> : <Check size={15} />} บันทึกการตั้งค่า
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {activeModal === "switch" && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setActiveModal(null)}>
+          <div className="modal-card user-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>สลับบัญชีผู้ใช้</h3>
+              <button type="button" className="icon-button" onClick={() => setActiveModal(null)} aria-label="ปิด">
+                <X size={18} />
+              </button>
+            </div>
+
+            {savedAccounts.length > 0 && (
+              <div className="user-saved-list">
+                <span className="user-saved-title">บัญชีที่เคยเข้าสู่ระบบบนเครื่องนี้</span>
+                {savedAccounts.map((acc) => {
+                  const isCurrent = acc.email.toLowerCase() === user.email.toLowerCase();
+                  return (
+                    <div key={acc.email} className={`user-saved-row ${isCurrent ? "is-current" : ""}`}>
+                      <button
+                        type="button"
+                        className="user-saved-pick"
+                        disabled={isCurrent}
+                        onClick={() => { setSwitchEmail(acc.email); setSwitchPassword(""); setSwitchError(""); }}
+                      >
+                        <span className="user-avatar-dot">{(acc.displayName || acc.email).slice(0, 1).toUpperCase()}</span>
+                        <span>
+                          <b>{acc.displayName || acc.email.split("@")[0]}</b>
+                          <small>{acc.email}</small>
+                        </span>
+                        {isCurrent && <em className="user-current-pill">ใช้งานอยู่</em>}
+                      </button>
+                      {!isCurrent && (
+                        <button type="button" className="icon-button" onClick={() => removeSavedAccount(acc.email)} aria-label="ลบประวัติบัญชี">
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <form className="user-settings-form" onSubmit={(e) => void handleSwitchLogin(e)}>
+              <label>
+                <span>อีเมลบัญชีที่ต้องการสลับไปใช้</span>
+                <input
+                  type="email"
+                  required
+                  value={switchEmail}
+                  onChange={(e) => setSwitchEmail(e.target.value)}
+                  placeholder="name@example.com"
+                />
+              </label>
+              <label>
+                <span>รหัสผ่านของบัญชีนั้น</span>
+                <input
+                  type="password"
+                  required
+                  value={switchPassword}
+                  onChange={(e) => setSwitchPassword(e.target.value)}
+                  placeholder="กรอกรหัสผ่านเพื่อสลับบัญชีทันที"
+                />
+              </label>
+              {switchError && <p className="user-form-error" role="alert">{switchError}</p>}
+              <div className="user-modal-actions">
+                <button type="button" className="outline-button" onClick={() => setActiveModal(null)}>ปิด</button>
+                <button type="submit" className="primary-button" disabled={switchBusy}>
+                  {switchBusy ? <Loader2 size={15} className="spin-icon" /> : <ArrowLeftRight size={15} />} สลับบัญชีเลย
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

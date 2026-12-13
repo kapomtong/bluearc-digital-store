@@ -8,6 +8,7 @@ import {
   currentSupabaseUser,
   envDiagnostics,
   extractAccessToken,
+  isBlueArcAdmin,
   getSupabaseUrl,
   supabaseAuthHeaders,
   issueCsrfToken,
@@ -253,7 +254,7 @@ export function registerBlueArcRoutes(app: Express) {
     if (!session.access_token || !session.refresh_token || !session.user) throw new BlueArcHttpError(401, "เข้าสู่ระบบไม่สำเร็จ");
     setAuthSession(req, res, session);
     await bootstrapUser(session.user);
-    res.json({ user: userView(session.user), isAdmin: Boolean(process.env.BLUEARC_ADMIN_EMAIL && session.user.email.toLowerCase() === process.env.BLUEARC_ADMIN_EMAIL.trim().toLowerCase()) });
+    res.json({ user: userView(session.user), isAdmin: isBlueArcAdmin(session.user) });
   }));
 
   app.get(`${API}/auth/me`, route(async (req, res) => {
@@ -266,8 +267,45 @@ export function registerBlueArcRoutes(app: Express) {
     const personalDiscount = vip && vip.enabled && vip.percent > 0 ? { percent: vip.percent, note: vip.note || "" } : null;
     res.json({
       user: userView(user),
-      isAdmin: Boolean(process.env.BLUEARC_ADMIN_EMAIL && user.email.toLowerCase() === process.env.BLUEARC_ADMIN_EMAIL.trim().toLowerCase()),
+      isAdmin: isBlueArcAdmin(user),
       personalDiscount,
+    });
+  }));
+
+  app.patch(`${API}/auth/profile`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const body = bodyObject(req.body);
+    const nextDisplayName = body.displayName !== undefined ? text(body.displayName, 80) : (user.user_metadata?.full_name as string || user.user_metadata?.name as string || "");
+    const nextEmail = body.email !== undefined ? text(body.email, 254).toLowerCase() : user.email;
+    const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+
+    if (newPassword && newPassword.length < 6) {
+      throw new BlueArcHttpError(400, "รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+    }
+    if (!nextEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      throw new BlueArcHttpError(400, "รูปแบบอีเมลไม่ถูกต้อง");
+    }
+
+    const authAttrs: { email?: string; password?: string; user_metadata?: Record<string, unknown> } = {};
+    if (nextEmail !== user.email.toLowerCase()) authAttrs.email = nextEmail;
+    if (newPassword) authAttrs.password = newPassword;
+    if (body.displayName !== undefined) authAttrs.user_metadata = { full_name: nextDisplayName, name: nextDisplayName };
+
+    if (Object.keys(authAttrs).length > 0) {
+      await adminUpdateSupabaseUser(user.id, authAttrs);
+    }
+    await rpc("bluearc_user_bootstrap", {
+      p_user_id: user.id,
+      p_email: nextEmail,
+      p_display_name: nextDisplayName || null,
+    });
+    res.json({
+      user: {
+        id: user.id,
+        email: nextEmail,
+        displayName: nextDisplayName || null,
+      },
     });
   }));
 

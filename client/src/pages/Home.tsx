@@ -8,6 +8,7 @@ import {
   Volume2, VolumeX, Wallet, X, Zap,
 } from "lucide-react";
 import { OrderCheckoutModal } from "@/components/OrderCheckoutModal";
+import { UserAccountMenu } from "@/components/UserAccountMenu";
 import { ProductArtwork } from "@/components/ProductArtwork";
 import { bluearcApi, BlueArcApiError, type BlueArcOrder, type BlueArcUser, type MiniGamePlayResult, type StoreCatalog, type WalletView } from "@/lib/bluearc-api";
 import {
@@ -461,7 +462,35 @@ export default function Home() {
         <button className="icon-button sound-toggle-btn" onClick={toggleSound} aria-label={soundOn ? "ปิดเสียงเอฟเฟกต์" : "เปิดเสียงเอฟเฟกต์"}>{soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
         {user ? <button className="balance-pill" onClick={() => switchView("wallet")}><Wallet size={16} /><span>{accountLoading ? "…" : walletBalance === null ? "กระเป๋าเงิน" : money(walletBalance)}</span></button> : <button className="balance-pill" onClick={() => setLocation("/register")}><Sparkles size={15} /><span>สมัครสมาชิก</span></button>}
         <button className="icon-button cart-button" aria-label="เปิดตะกร้า" onClick={() => setCartOpen(true)}><ShoppingCart size={19} /><span>{totalCartItems}</span></button>
-        {isAdmin ? <Link href="/admin" className="admin-link"><span className="admin-avatar">A</span><span>หลังบ้าน</span><ChevronDown size={14} /></Link> : user ? <button className="auth-user-button" onClick={() => void signOut()} title="ออกจากระบบ">{user.displayName || user.email} · ออกจากระบบ</button> : <button className="admin-link auth-login-link" onClick={() => setLocation("/login")}>เข้าสู่ระบบ</button>}
+        {user ? (
+          <UserAccountMenu
+            user={user}
+            isAdmin={isAdmin}
+            walletBalance={walletBalance}
+            freeSpins={freeSpins}
+            personalDiscount={personalDiscount}
+            onUserUpdated={(nextUser) => setUser(nextUser)}
+            onAccountSwitched={() => {
+              void bluearcApi.getMe().then((acc) => {
+                setUser(acc.user);
+                setIsAdmin(acc.isAdmin);
+                setPersonalDiscount(acc.personalDiscount ?? null);
+                refreshAccount();
+              }).catch(() => undefined);
+            }}
+            onNavigateWallet={() => switchView("wallet")}
+            onNavigateOrders={() => switchView("orders")}
+            onNavigateMiniGames={() => {
+              switchView("store");
+              setCategory(miniGamesConfig.categoryName);
+              setTimeout(() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" }), 60);
+            }}
+            onSignOut={signOut}
+            notify={notify}
+          />
+        ) : (
+          <button className="admin-link auth-login-link" onClick={() => setLocation("/login")}>เข้าสู่ระบบ</button>
+        )}
         <button className="icon-button menu-button" aria-label="เปิดเมนู" onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X size={21} /> : <Menu size={21} />}</button>
       </div>
     </div></header>
