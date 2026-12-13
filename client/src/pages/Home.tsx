@@ -66,8 +66,38 @@ function OrderProductLabel({ order }: { order: BlueArcOrder }) {
   return <div className="order-product-cell"><span className="order-product-icon">{item?.sku?.slice(0, 1) || "◆"}</span><div><b>{item?.title || "สินค้าในคำสั่งซื้อ"}</b><small>{item ? `จำนวน ${item.quantity} ชิ้น` : order.fulfillmentNote || "ทีมงานกำลังตรวจสอบ"}</small></div></div>;
 }
 
+const HOME_ACC_CACHE_KEY = "bluearc.home_account.cache.v1";
+type HomeAccountCache = {
+  user: BlueArcUser | null;
+  isAdmin: boolean;
+  personalDiscount: PersonalDiscount | null;
+  emailVerified: boolean;
+  emailVerifyPerk: EmailVerifyPerk | null;
+  vipStatus: UserVipStatus | null;
+  storePulse: StorePulse;
+  wallet: WalletView | null;
+  orders: BlueArcOrder[];
+  freeSpins: number;
+};
+function readHomeAccountCache(): Partial<HomeAccountCache> | null {
+  try {
+    const raw = window.localStorage.getItem(HOME_ACC_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<HomeAccountCache>) : null;
+  } catch { return null; }
+}
+function writeHomeAccountCache(patch: Partial<HomeAccountCache>) {
+  try {
+    const prev = readHomeAccountCache() || {};
+    window.localStorage.setItem(HOME_ACC_CACHE_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch { /* ignore */ }
+}
+function clearHomeAccountCache() {
+  try { window.localStorage.removeItem(HOME_ACC_CACHE_KEY); } catch { /* ignore */ }
+}
+
 export default function Home() {
   const cachedInitial = useMemo(() => readCachedCatalog(), []);
+  const cachedAccount = useMemo(() => readHomeAccountCache(), []);
   const [view, setView] = useState<View>("store");
   const [category, setCategory] = useState("ทั้งหมด");
   const [search, setSearch] = useState("");
@@ -79,12 +109,12 @@ export default function Home() {
   const [catalog, setCatalog] = useState<StoreCatalog>(() => cachedInitial ?? { categories: [], products: [], media: {} });
   const [catalogLoading, setCatalogLoading] = useState(() => !cachedInitial);
   const [catalogError, setCatalogError] = useState("");
-  const [user, setUser] = useState<BlueArcUser | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [personalDiscount, setPersonalDiscount] = useState<PersonalDiscount | null>(null);
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [emailVerifyPerk, setEmailVerifyPerk] = useState<EmailVerifyPerk | null>(null);
-  const [vipStatus, setVipStatus] = useState<UserVipStatus | null>(null);
+  const [user, setUser] = useState<BlueArcUser | null>(() => cachedAccount?.user ?? null);
+  const [isAdmin, setIsAdmin] = useState(() => Boolean(cachedAccount?.isAdmin));
+  const [personalDiscount, setPersonalDiscount] = useState<PersonalDiscount | null>(() => cachedAccount?.personalDiscount ?? null);
+  const [emailVerified, setEmailVerified] = useState(() => Boolean(cachedAccount?.emailVerified));
+  const [emailVerifyPerk, setEmailVerifyPerk] = useState<EmailVerifyPerk | null>(() => cachedAccount?.emailVerifyPerk ?? null);
+  const [vipStatus, setVipStatus] = useState<UserVipStatus | null>(() => cachedAccount?.vipStatus ?? null);
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
   const [flashTick, setFlashTick] = useState(() => Date.now());
   const [claimOpen, setClaimOpen] = useState(false);
@@ -95,10 +125,10 @@ export default function Home() {
   const [reviewComment, setReviewComment] = useState("");
   const [reviewBusy, setReviewBusy] = useState(false);
   const [addedReviews, setAddedReviews] = useState<ReviewRecord[]>([]);
-  const [storePulse, setStorePulse] = useState<StorePulse>({ memberCount: 0, soldCount: 0, recentPurchases: [] });
-  const [wallet, setWallet] = useState<WalletView | null>(null);
-  const [orders, setOrders] = useState<BlueArcOrder[]>([]);
-  const [freeSpins, setFreeSpins] = useState(0);
+  const [storePulse, setStorePulse] = useState<StorePulse>(() => cachedAccount?.storePulse ?? { memberCount: 0, soldCount: 0, recentPurchases: [] });
+  const [wallet, setWallet] = useState<WalletView | null>(() => cachedAccount?.wallet ?? null);
+  const [orders, setOrders] = useState<BlueArcOrder[]>(() => cachedAccount?.orders ?? []);
+  const [freeSpins, setFreeSpins] = useState(() => Number(cachedAccount?.freeSpins ?? 0));
   const [accountLoading, setAccountLoading] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountRefresh, setAccountRefresh] = useState(0);
@@ -150,6 +180,19 @@ export default function Home() {
       setEmailVerifyPerk(account.emailVerifyPerk ?? null);
       setVipStatus(account.vipStatus ?? null);
       setStorePulse(pulse);
+      if (account.user) {
+        writeHomeAccountCache({
+          user: account.user,
+          isAdmin: account.isAdmin,
+          personalDiscount: account.personalDiscount ?? null,
+          emailVerified: Boolean(account.emailVerified),
+          emailVerifyPerk: account.emailVerifyPerk ?? null,
+          vipStatus: account.vipStatus ?? null,
+          storePulse: pulse,
+        });
+      } else {
+        clearHomeAccountCache();
+      }
       setCatalogError("");
     }).catch((error: unknown) => {
       if (!alive) return;
@@ -170,7 +213,7 @@ export default function Home() {
       setAccountError("");
       return () => { alive = false; };
     }
-    setAccountLoading(true);
+    if (wallet === null && orders.length === 0) setAccountLoading(true);
     setAccountError("");
     Promise.all([
       bluearcApi.getWallet(),
@@ -183,6 +226,7 @@ export default function Home() {
       setOrders(nextOrders);
       setFreeSpins(mgStatus.freeSpins);
       setTickets(ticketRes.tickets || []);
+      writeHomeAccountCache({ wallet: nextWallet, orders: nextOrders, freeSpins: mgStatus.freeSpins });
     }).catch((error: unknown) => {
       if (alive) {
         setWallet(null);

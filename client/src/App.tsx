@@ -3,6 +3,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import Admin from "@/pages/Admin";
 import NotFound from "@/pages/NotFound";
 import { Route, Switch } from "wouter";
+import { CookieConsentModal } from "./components/CookieConsentModal";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import AuthPage from "./pages/AuthPage";
@@ -28,6 +29,7 @@ function App() {
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
           <Toaster position="bottom-right" toastOptions={{ style: { borderRadius: "16px", padding: "13px 16px", fontSize: "13.5px", fontWeight: 600, boxShadow: "0 14px 34px -10px rgba(15, 23, 42, 0.18)" } }} />
+          <CookieConsentModal />
           <Router />
         </TooltipProvider>
       </ThemeProvider>

@@ -72,6 +72,34 @@ function AdminBrand() {
   return <span className="admin-brand"><span className="brand-symbol"><span /></span><span>Blue<span className="brand-blue">Arc</span></span></span>;
 }
 
+const ADMIN_CACHE_KEY = "bluearc.admin.cache.v1";
+type AdminCachePayload = {
+  isAdmin?: boolean;
+  userName?: string;
+  summary?: AdminSummary | null;
+  orders?: BlueArcOrder[];
+  topups?: AdminTopup[];
+  members?: AdminMember[];
+  audit?: AdminAuditEntry[];
+  settings?: AdminSettings | null;
+  adminProducts?: BlueArcProduct[];
+};
+function readAdminCache(): AdminCachePayload | null {
+  try {
+    const raw = window.localStorage.getItem(ADMIN_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as AdminCachePayload) : null;
+  } catch { return null; }
+}
+function writeAdminCache(patch: Partial<AdminCachePayload>) {
+  try {
+    const prev = readAdminCache() || {};
+    window.localStorage.setItem(ADMIN_CACHE_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch { /* ignore */ }
+}
+function clearAdminCache() {
+  try { window.localStorage.removeItem(ADMIN_CACHE_KEY); } catch { /* ignore */ }
+}
+
 export default function Admin() {
   const readTabFromUrl = (): Section => {
   const params = new URLSearchParams(window.location.search);
@@ -79,6 +107,7 @@ export default function Admin() {
   return tab && nav.some((n) => n.id === tab) ? tab : "overview";
 };
 
+  const cachedAdmin = useMemo(() => readAdminCache(), []);
   const [section, setSection] = useState<Section>(() => readTabFromUrl());
 
   useEffect(() => {
@@ -100,15 +129,15 @@ export default function Admin() {
   };
   const [mobileNav, setMobileNav] = useState(false);
   const [query, setQuery] = useState("");
-  const [auth, setAuth] = useState<"checking" | "ready" | "unauthenticated" | "denied" | "error">("checking");
-  const [userName, setUserName] = useState("");
-  const [summary, setSummary] = useState<AdminSummary | null>(null);
-  const [orders, setOrders] = useState<BlueArcOrder[]>([]);
-  const [topups, setTopups] = useState<AdminTopup[]>([]);
-  const [members, setMembers] = useState<AdminMember[]>([]);
-  const [audit, setAudit] = useState<AdminAuditEntry[]>([]);
-  const [settings, setSettings] = useState<AdminSettings | null>(null);
-  const [adminProducts, setAdminProducts] = useState<BlueArcProduct[]>([]);
+  const [auth, setAuth] = useState<"checking" | "ready" | "unauthenticated" | "denied" | "error">(() => (cachedAdmin?.isAdmin ? "ready" : "checking"));
+  const [userName, setUserName] = useState(() => cachedAdmin?.userName || "");
+  const [summary, setSummary] = useState<AdminSummary | null>(() => cachedAdmin?.summary ?? null);
+  const [orders, setOrders] = useState<BlueArcOrder[]>(() => cachedAdmin?.orders ?? []);
+  const [topups, setTopups] = useState<AdminTopup[]>(() => cachedAdmin?.topups ?? []);
+  const [members, setMembers] = useState<AdminMember[]>(() => cachedAdmin?.members ?? []);
+  const [audit, setAudit] = useState<AdminAuditEntry[]>(() => cachedAdmin?.audit ?? []);
+  const [settings, setSettings] = useState<AdminSettings | null>(() => cachedAdmin?.settings ?? null);
+  const [adminProducts, setAdminProducts] = useState<BlueArcProduct[]>(() => cachedAdmin?.adminProducts ?? []);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
@@ -133,14 +162,16 @@ export default function Admin() {
 
   useEffect(() => {
     let cancelled = false;
-    setAuth("checking");
+    if (!cachedAdmin?.isAdmin) setAuth("checking");
     bluearcApi.getMe().then(({ user, isAdmin }) => {
       if (cancelled) return;
-      if (!user) { setAuth("unauthenticated"); return; }
-      if (!isAdmin) { setAuth("denied"); return; }
-      setUserName(user.displayName || user.email);
+      if (!user) { clearAdminCache(); setAuth("unauthenticated"); return; }
+      if (!isAdmin) { clearAdminCache(); setAuth("denied"); return; }
+      const name = user.displayName || user.email;
+      setUserName(name);
       setAuth("ready");
-    }).catch(() => { if (!cancelled) setAuth("error"); });
+      writeAdminCache({ isAdmin: true, userName: name });
+    }).catch(() => { if (!cancelled && !cachedAdmin?.isAdmin) setAuth("error"); });
     return () => { cancelled = true; };
   }, []);
 
@@ -161,28 +192,30 @@ export default function Admin() {
       if (!hasCachedForSection) setLoading(true);
       try {
         switch (section) {
-          case "overview": setSummary(await bluearcApi.admin.summary()); break;
-          case "growth": setAdminProducts(await bluearcApi.admin.products()); break;
-          case "orders": setOrders(await bluearcApi.admin.orders()); break;
+          case "overview": { const s = await bluearcApi.admin.summary(); setSummary(s); writeAdminCache({ summary: s }); break; }
+          case "growth": { const p = await bluearcApi.admin.products(); setAdminProducts(p); writeAdminCache({ adminProducts: p }); break; }
+          case "orders": { const o = await bluearcApi.admin.orders(); setOrders(o); writeAdminCache({ orders: o }); break; }
           case "stock": {
             const [prods, sets] = await Promise.all([bluearcApi.admin.products(), bluearcApi.admin.settings()]);
             setAdminProducts(prods);
             setSettings(sets);
+            writeAdminCache({ adminProducts: prods, settings: sets });
             break;
           }
           case "wallet": {
             const [tops, sets] = await Promise.all([bluearcApi.admin.topups(), bluearcApi.admin.settings()]);
             setTopups(tops);
             setSettings(sets);
+            writeAdminCache({ topups: tops, settings: sets });
             break;
           }
           case "notifications": break;
-          case "members": setMembers(await bluearcApi.admin.members()); break;
+          case "members": { const m = await bluearcApi.admin.members(); setMembers(m); writeAdminCache({ members: m }); break; }
           case "theme":
           case "settings":
           case "media":
           case "mini-games":
-          case "integrations": setSettings(await bluearcApi.admin.settings()); break;
+          case "integrations": { const st = await bluearcApi.admin.settings(); setSettings(st); writeAdminCache({ settings: st }); break; }
           case "audit": setAudit(await bluearcApi.admin.audit()); break;
         }
       } catch (cause) {

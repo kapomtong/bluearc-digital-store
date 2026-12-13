@@ -44,33 +44,39 @@ function toLocalDatetimeValue(iso: string | null): string {
 
 export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[] }) {
   const [subTab, setSubTab] = useState<GrowthSubTab>("vip");
-  const [loading, setLoading] = useState(true);
+  const cachedGrowth = (() => {
+    try {
+      const raw = window.localStorage.getItem("bluearc.growth.cache.v1");
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  })();
+  const [loading, setLoading] = useState(() => !cachedGrowth);
   const [saving, setSaving] = useState(false);
 
-  const [vip, setVip] = useState<VipTiersConfig>({ enabled: false, tiers: [] });
-  const [flash, setFlash] = useState<FlashSaleConfig>({
+  const [vip, setVip] = useState<VipTiersConfig>(() => cachedGrowth?.vipTiers ?? { enabled: false, tiers: [] });
+  const [flash, setFlash] = useState<FlashSaleConfig>(() => cachedGrowth?.flashSale ?? {
     enabled: false,
     title: "⚡ FLASH SALE ดีลเดือดจำกัดเวลา",
     endsAt: null,
     accentColor: "#f97316",
     items: [],
   });
-  const [referral, setReferral] = useState<ReferralConfig>({
+  const [referral, setReferral] = useState<ReferralConfig>(() => cachedGrowth?.referral ?? {
     enabled: false,
     commissionPercent: 5,
     welcomeBonus: 10,
     note: "ชวนเพื่อนสมัครและกรอกโค้ด รับค่าคอมฯ เข้ากระเป๋าทุกออเดอร์",
   });
-  const [refStats, setRefStats] = useState<Record<string, { count: number; totalEarned: number }>>({});
-  const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
-  const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [refStats, setRefStats] = useState<Record<string, { count: number; totalEarned: number }>>(() => cachedGrowth?.referralStats ?? {});
+  const [tickets, setTickets] = useState<SupportTicketRecord[]>(() => cachedGrowth?.tickets ?? []);
+  const [reviews, setReviews] = useState<ReviewRecord[]>(() => cachedGrowth?.reviews ?? []);
 
   const [ticketFilter, setTicketFilter] = useState<"all" | SupportTicketRecord["status"]>("all");
   const [ticketDrafts, setTicketDrafts] = useState<Record<string, { status: SupportTicketRecord["status"]; adminReply: string; replacementCode: string }>>({});
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   const loadData = async () => {
-    setLoading(true);
+    if (!cachedGrowth) setLoading(true);
     try {
       const data = await bluearcApi.admin.growth();
       setVip(data.vipTiers);
@@ -79,6 +85,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
       setRefStats(data.referralStats || {});
       setTickets(data.tickets || []);
       setReviews(data.reviews || []);
+      try { window.localStorage.setItem("bluearc.growth.cache.v1", JSON.stringify(data)); } catch { /* ignore */ }
       const drafts: Record<string, { status: SupportTicketRecord["status"]; adminReply: string; replacementCode: string }> = {};
       for (const t of data.tickets || []) {
         drafts[t.id] = {
