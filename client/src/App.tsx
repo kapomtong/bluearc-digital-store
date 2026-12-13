@@ -27,7 +27,7 @@ function App() {
     <ErrorBoundary>
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
-          <Toaster />
+          <Toaster position="bottom-right" toastOptions={{ style: { borderRadius: "16px", padding: "13px 16px", fontSize: "13.5px", fontWeight: 600, boxShadow: "0 14px 34px -10px rgba(15, 23, 42, 0.18)" } }} />
           <Router />
         </TooltipProvider>
       </ThemeProvider>

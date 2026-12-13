@@ -769,7 +769,7 @@ export default function Home() {
       </div>
     )}
 
-    <AnimatePresence>{notice && <motion.div className="toast-note" role="status" initial={{ opacity: 0, y: -10, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: .96 }}><BadgeCheck size={17} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="ปิดข้อความ"><X size={16} /></button></motion.div>}</AnimatePresence>
+    <AnimatePresence>{notice && <motion.div className="toast-note" role="status" initial={{ opacity: 0, y: 18, scale: .95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 14, scale: .95 }}><BadgeCheck size={17} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="ปิดข้อความ"><X size={16} /></button></motion.div>}</AnimatePresence>
 
     <main className="content-width main-content">
       {catalogError && <div className="api-error-banner" role="alert"><CircleHelp size={17} /><span>ไม่สามารถโหลดรายการสินค้าได้ในขณะนี้ ({catalogError})</span><button onClick={() => { setCatalogLoading(true); void refreshCatalog().catch((error) => setCatalogError(error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ")).finally(() => setCatalogLoading(false)); }}>ลองอีกครั้ง</button></div>}

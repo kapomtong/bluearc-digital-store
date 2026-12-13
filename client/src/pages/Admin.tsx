@@ -19,23 +19,44 @@ import { GrowthAndSupportPanel } from "@/components/admin/GrowthAndSupportPanel"
 import type { BlueArcProduct } from "@/lib/bluearc-api";
 
 type Section = "overview" | "assistant" | "growth" | "orders" | "products" | "stock" | "wallet" | "notifications" | "theme" | "mini-games" | "members" | "settings" | "media" | "audit" | "integrations" | "game-topup";
-const nav: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: "overview", label: "ภาพรวม", icon: LayoutDashboard },
-  { id: "assistant", label: "ผู้ช่วย", icon: Bot },
-  { id: "growth", label: "โปรโมชัน & เคลม", icon: Crown },
-  { id: "orders", label: "คำสั่งซื้อ", icon: ShoppingBag },
-  { id: "products", label: "สินค้าและหมวดหมู่", icon: Boxes },
-  { id: "stock", label: "จัดการสต็อก", icon: Layers },
-  { id: "wallet", label: "การเงิน & โค้ด", icon: Wallet },
-  { id: "notifications", label: "แจ้งเตือน", icon: BellRing },
-  { id: "theme", label: "ตกแต่งเว็บ & ธีม", icon: Palette },
-  { id: "mini-games", label: "มินิเกม", icon: Dices },
-  { id: "members", label: "ผู้ใช้ & ส่วนลด", icon: UserCog },
-  { id: "settings", label: "ตั้งค่าร้าน", icon: SlidersHorizontal },
-  { id: "media", label: "คลังภาพ", icon: ImagePlus },
-  { id: "audit", label: "ประวัติผู้ดูแล", icon: History },
-  { id: "integrations", label: "การเชื่อมต่อ", icon: PlugZap },
+const navGroups: { group: string; items: { id: Section; label: string; icon: typeof LayoutDashboard; badge?: string }[] }[] = [
+  {
+    group: "ภาพรวม & ผู้ช่วย",
+    items: [
+      { id: "overview", label: "ภาพรวมร้าน", icon: LayoutDashboard },
+      { id: "assistant", label: "ผู้ช่วย AI ร้าน", icon: Bot, badge: "AI" },
+    ],
+  },
+  {
+    group: "สินค้า & โปรโมชัน",
+    items: [
+      { id: "orders", label: "ออเดอร์ลูกค้า", icon: ShoppingBag },
+      { id: "products", label: "สินค้า & หมวดหมู่", icon: Boxes },
+      { id: "stock", label: "คลังโค้ด & สต็อก", icon: Layers },
+      { id: "growth", label: "โปรโมชัน VIP & เคลม", icon: Crown, badge: "NEW" },
+      { id: "mini-games", label: "มินิเกมสุ่มรางวัล", icon: Dices },
+    ],
+  },
+  {
+    group: "ลูกค้า & การเงิน",
+    items: [
+      { id: "members", label: "สมาชิก & ส่วนลด", icon: UserCog },
+      { id: "wallet", label: "เติมเงิน & โค้ดส่วนลด", icon: Wallet },
+      { id: "notifications", label: "แจ้งเตือน Discord", icon: BellRing },
+    ],
+  },
+  {
+    group: "ตกแต่ง & ระบบ",
+    items: [
+      { id: "theme", label: "แต่งเว็บ & ธีมสี", icon: Palette },
+      { id: "media", label: "คลังรูปภาพ", icon: ImagePlus },
+      { id: "settings", label: "ตั้งค่าพื้นฐาน", icon: SlidersHorizontal },
+      { id: "audit", label: "ประวัติแอดมิน", icon: History },
+      { id: "integrations", label: "สถานะเชื่อมต่อ", icon: PlugZap },
+    ],
+  },
 ];
+const nav = navGroups.flatMap((g) => g.items);
 
 const money = (value: number | null | undefined) => `฿${Number(value ?? 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dateTime = (value: string) => {
@@ -189,15 +210,40 @@ export default function Admin() {
     <aside className={`admin-sidebar ${mobileNav ? "admin-sidebar-open" : ""}`}>
       <div className="admin-sidebar-brand"><Link href="/" className="admin-brand-link"><AdminBrand /></Link><button className="admin-close-nav" onClick={() => setMobileNav(false)} aria-label="ปิดเมนู"><X size={18} /></button></div>
       <div className="store-switcher"><span className="store-switcher-icon">BA</span><span><b>BlueArc Store</b><small>ระบบจัดการร้าน</small></span><ChevronDown size={14} /></div>
-      <span className="sidebar-section-label">เมนูหลัก</span>
-      <nav className="admin-nav">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={`admin-nav-item ${section === id ? "active" : ""}`} onClick={() => navigateSection(id)}><Icon size={17} /><span>{label}</span></button>)}</nav>
+      <nav className="admin-nav admin-nav-grouped">
+        {navGroups.map((grp) => (
+          <div className="admin-nav-group" key={grp.group}>
+            <span className="sidebar-section-label">{grp.group}</span>
+            {grp.items.map(({ id, label, icon: Icon, badge }) => (
+              <button
+                key={id}
+                className={`admin-nav-item ${section === id ? "active" : ""}`}
+                onClick={() => navigateSection(id)}
+              >
+                <span className="admin-nav-icon-wrap"><Icon size={16} /></span>
+                <span className="admin-nav-label">{label}</span>
+                {badge && <span className={`admin-nav-badge ${badge === "AI" ? "is-ai" : "is-new"}`}>{badge}</span>}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
       <div className="sidebar-bottom"><Link href="/" className="admin-nav-item"><LifeBuoy size={17} /><span>กลับหน้าร้าน</span></Link><div className="admin-user-card"><span className="user-avatar">{userName.slice(0, 1).toUpperCase() || "A"}</span><span><b>{userName || "ผู้ดูแล"}</b><small>ผู้ดูแลระบบ</small></span><ShieldCheck size={16} /></div></div>
     </aside>
     {mobileNav && <button className="admin-nav-scrim" aria-label="ปิดเมนู" onClick={() => setMobileNav(false)} />}
     <main className="admin-main">
-      <header className="admin-topbar"><div className="admin-top-left"><button className="admin-mobile-menu" onClick={() => setMobileNav(true)} aria-label="เปิดเมนู"><LayoutDashboard size={19} /></button><span className="admin-breadcrumb">หลังบ้าน <span>/</span> {activeLabel}</span><span className="ba-auth-pill"><i /> เชื่อมต่อบัญชีผู้ดูแลแล้ว</span></div><div className="admin-top-right"><span className="top-divider" /><span className="admin-top-avatar">{userName.slice(0, 1).toUpperCase() || "A"}</span><span className="admin-top-user">{userName}</span></div></header>
+      <header className="admin-topbar"><div className="admin-top-left"><button className="admin-mobile-menu" onClick={() => setMobileNav(true)} aria-label="เปิดเมนู"><LayoutDashboard size={19} /></button><span className="admin-breadcrumb">หลังบ้าน <span>/</span> {activeLabel}</span><span className="ba-auth-pill"><i /> เชื่อมต่อบัญชีผู้ดูแลแล้ว</span></div><div className="admin-top-right"><Link href="/" className="admin-storefront-pill"><LifeBuoy size={14} /> ดูหน้าร้าน</Link><span className="top-divider" /><span className="admin-top-avatar">{userName.slice(0, 1).toUpperCase() || "A"}</span><span className="admin-top-user">{userName}</span></div></header>
       <div className="admin-content">
-        {notice && <div className={`admin-toast ${notice.error ? "ba-toast-error" : "ba-toast-success"}`} role="status">{notice.error ? <AlertCircle size={20} /> : <Check size={20} />}<span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="ปิด"><X size={16} /></button></div>}
+        {notice && (
+          <div className={`admin-toast ${notice.error ? "ba-toast-error" : "ba-toast-success"}`} role="status">
+            <span className="ba-toast-icon">{notice.error ? <AlertCircle size={18} /> : <Check size={18} />}</span>
+            <div className="ba-toast-copy">
+              <b>{notice.error ? "ทำรายการไม่สำเร็จ" : "ดำเนินการสำเร็จ"}</b>
+              <span>{notice.text}</span>
+            </div>
+            <button onClick={() => setNotice(null)} aria-label="ปิด"><X size={15} /></button>
+          </div>
+        )}
         <div className="admin-page-heading"><div><span className="section-eyebrow">BLUEARC BACK OFFICE</span><h1>{activeLabel}</h1><p>{headingDescription(section)}</p></div><div className="admin-heading-actions">{section !== "products" && section !== "game-topup" && <button className="admin-date-btn" onClick={refresh} disabled={loading}><RefreshCw size={14} className={loading ? "ba-spin" : ""} /> รีเฟรชข้อมูล</button>}</div></div>
         {loadError && <div className="ba-error-panel" role="alert"><AlertCircle size={17} /><span>{loadError}</span><button className="admin-date-btn" onClick={refresh}>ลองใหม่</button></div>}
         {loading && <LoadingPanel />}
