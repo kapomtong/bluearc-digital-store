@@ -1,17 +1,24 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowDownLeft, ArrowRight, BadgeCheck, Check, ChevronDown, CircleHelp, Clock3,
-  Flame, Gamepad2, Gift, Headphones, LockKeyhole, Menu, Minus, PackageCheck,
-  Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star,
+  ArrowDownLeft, ArrowRight, BadgeCheck, ChevronDown, CircleHelp, Copy,
+  Flame, Gift, Headphones, LockKeyhole, Mail, Menu, MessageCircle, Minus, PackageCheck,
+  Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Ticket,
   Volume2, VolumeX, Wallet, X, Zap,
 } from "lucide-react";
-import { MiniGamesSection } from "@/components/MiniGamesSection";
 import { OrderCheckoutModal } from "@/components/OrderCheckoutModal";
 import { ProductArtwork } from "@/components/ProductArtwork";
-import { bluearcApi, BlueArcApiError, type BlueArcCategory, type BlueArcOrder, type BlueArcUser, type StoreCatalog, type WalletView } from "@/lib/bluearc-api";
-import { defaultMiniGameSettings } from "@/lib/arcade-settings";
+import { bluearcApi, BlueArcApiError, type BlueArcOrder, type BlueArcUser, type MiniGamePlayResult, type StoreCatalog, type WalletView } from "@/lib/bluearc-api";
+import {
+  parseMiniGamesConfig,
+  parseStoreContact,
+  parseStoreMenus,
+  parseStoreTheme,
+  readCachedCatalog,
+  writeCachedCatalog,
+  type AdminMiniGame,
+} from "@/lib/store-config";
 import { sound } from "@/lib/sound";
 import type { CartItem, Product, View } from "@/types/store";
 
@@ -35,22 +42,28 @@ function discountFor(product: Product) {
 
 function statusLabel(status: string) {
   const labels: Record<string, string> = {
-    pending: "รอชำระเงิน", paid: "ชำระแล้ว", processing: "รอดำเนินการ", completed: "ดำเนินการเสร็จแล้ว",
+    pending: "รอชำระเงิน", paid: "ชำระแล้ว", processing: "กำลังจัดส่ง", completed: "ส่งมอบแล้ว",
     failed: "ไม่สำเร็จ", cancelled: "ยกเลิก", refunded: "คืนเงินแล้ว",
   };
   return labels[status] || "กำลังตรวจสอบ";
 }
 
-function Brand() {
-  return <span className="brand-lockup"><span className="brand-symbol"><span /></span><span>Blue<span className="brand-blue">Arc</span></span></span>;
+function Brand({ name, logoUrl }: { name: string; logoUrl?: string }) {
+  return (
+    <span className="brand-lockup">
+      {logoUrl ? <img src={logoUrl} alt={name} className="brand-custom-logo" /> : <span className="brand-symbol"><span /></span>}
+      <span>{name}</span>
+    </span>
+  );
 }
 
 function OrderProductLabel({ order }: { order: BlueArcOrder }) {
   const item = order.items?.[0];
-  return <div className="order-product-cell"><span className="order-product-icon">{item?.sku?.slice(0, 1) || "◆"}</span><div><b>{item?.title || "สินค้าในคำสั่งซื้อ"}</b><small>{item ? `จำนวน ${item.quantity}` : order.fulfillmentNote || "รอผู้ดูแลดำเนินการ"}</small></div></div>;
+  return <div className="order-product-cell"><span className="order-product-icon">{item?.sku?.slice(0, 1) || "◆"}</span><div><b>{item?.title || "สินค้าในคำสั่งซื้อ"}</b><small>{item ? `จำนวน ${item.quantity} ชิ้น` : order.fulfillmentNote || "ทีมงานกำลังตรวจสอบ"}</small></div></div>;
 }
 
 export default function Home() {
+  const cachedInitial = useMemo(() => readCachedCatalog(), []);
   const [view, setView] = useState<View>("store");
   const [category, setCategory] = useState("ทั้งหมด");
   const [search, setSearch] = useState("");
@@ -59,63 +72,85 @@ export default function Home() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [notice, setNotice] = useState("");
-  const [catalog, setCatalog] = useState<StoreCatalog>({ categories: [], products: [], media: {} });
-  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalog, setCatalog] = useState<StoreCatalog>(() => cachedInitial ?? { categories: [], products: [], media: {} });
+  const [catalogLoading, setCatalogLoading] = useState(() => !cachedInitial);
   const [catalogError, setCatalogError] = useState("");
   const [user, setUser] = useState<BlueArcUser | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [personalDiscount, setPersonalDiscount] = useState<PersonalDiscount | null>(null);
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [orders, setOrders] = useState<BlueArcOrder[]>([]);
+  const [freeSpins, setFreeSpins] = useState(0);
   const [accountLoading, setAccountLoading] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountRefresh, setAccountRefresh] = useState(0);
   const [, setLocation] = useLocation();
   const [selectedOrder, setSelectedOrder] = useState<BlueArcOrder | null>(null);
+  const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
+  const [quickViewQty, setQuickViewQty] = useState(1);
   const [checkoutProduct, setCheckoutProduct] = useState<Product | null>(null);
   const [checkoutQty, setCheckoutQty] = useState(1);
   const [giftLink, setGiftLink] = useState("");
   const [topupBusy, setTopupBusy] = useState(false);
   const [topupMessage, setTopupMessage] = useState("");
   const [topupTone, setTopupTone] = useState<"success" | "warning" | "error" | "">("");
+  const [redeemInput, setRedeemInput] = useState("");
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [redeemMessage, setRedeemMessage] = useState("");
+  const [redeemTone, setRedeemTone] = useState<"success" | "error" | "">("");
   const [orderFilter, setOrderFilter] = useState<"all" | "processing" | "completed">("all");
+  const [infoModal, setInfoModal] = useState<"terms" | "privacy" | "contact" | null>(null);
+  const [activeMiniGame, setActiveMiniGame] = useState<AdminMiniGame | null>(null);
+  const [spinBusy, setSpinBusy] = useState(false);
+  const [gameResult, setGameResult] = useState<MiniGamePlayResult | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const notify = (message: string) => setNotice(message);
 
   useEffect(() => {
     let alive = true;
-    setCatalogLoading(true);
+    if (!cachedInitial) setCatalogLoading(true);
     Promise.all([
       bluearcApi.getCatalog(),
-      bluearcApi.getMe().catch(() => ({ user: null, isAdmin: false })),
+      bluearcApi.getMe().catch(() => ({ user: null, isAdmin: false, personalDiscount: null })),
     ]).then(([nextCatalog, account]) => {
       if (!alive) return;
       setCatalog(nextCatalog);
+      writeCachedCatalog(nextCatalog);
       setUser(account.user);
       setIsAdmin(account.isAdmin);
+      setPersonalDiscount(account.personalDiscount ?? null);
       setCatalogError("");
     }).catch((error: unknown) => {
       if (!alive) return;
-      setCatalogError(error instanceof Error ? error.message : "เชื่อมต่อระบบร้านค้าไม่สำเร็จ");
+      if (!cachedInitial) {
+        setCatalogError(error instanceof Error ? error.message : "เชื่อมต่อหน้าร้านไม่สำเร็จ");
+      }
     }).finally(() => { if (alive) setCatalogLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [cachedInitial]);
 
   useEffect(() => {
     let alive = true;
     if (!user) {
       setWallet(null);
       setOrders([]);
+      setFreeSpins(0);
       setAccountLoading(false);
       setAccountError("");
       return () => { alive = false; };
     }
     setAccountLoading(true);
     setAccountError("");
-    Promise.all([bluearcApi.getWallet(), bluearcApi.getOrders()]).then(([nextWallet, nextOrders]) => {
+    Promise.all([
+      bluearcApi.getWallet(),
+      bluearcApi.getOrders(),
+      bluearcApi.getMiniGameStatus().catch(() => ({ freeSpins: 0 })),
+    ]).then(([nextWallet, nextOrders, mgStatus]) => {
       if (!alive) return;
       setWallet(nextWallet);
       setOrders(nextOrders);
+      setFreeSpins(mgStatus.freeSpins);
     }).catch((error: unknown) => {
       if (alive) {
         setWallet(null);
@@ -128,13 +163,14 @@ export default function Home() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(""), 5000);
+    const timer = window.setTimeout(() => setNotice(""), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
   const refreshCatalog = async () => {
     const next = await bluearcApi.getCatalog();
     setCatalog(next);
+    writeCachedCatalog(next);
     setCatalogError("");
   };
   const refreshAccount = () => setAccountRefresh((value) => value + 1);
@@ -146,9 +182,23 @@ export default function Home() {
     if (next) sound.playClick();
   };
 
+  const storeContact = useMemo(() => parseStoreContact(catalog.media), [catalog.media]);
+  const theme = useMemo(() => parseStoreTheme(catalog.media), [catalog.media]);
+  const storeMenus = useMemo(() => parseStoreMenus(catalog.media), [catalog.media]);
+  const miniGamesConfig = useMemo(() => parseMiniGamesConfig(catalog.media), [catalog.media]);
+  const activeMiniGames = useMemo(
+    () => (miniGamesConfig.enabled ? miniGamesConfig.games.filter((g) => g.enabled) : []),
+    [miniGamesConfig],
+  );
+
+  const themeVars = useMemo(() => ({
+    "--primary": theme.primaryColor,
+    "--ba-accent": theme.accentColor,
+  } as CSSProperties), [theme.primaryColor, theme.accentColor]);
+
   const products = useMemo<Product[]>(() => catalog.products.map((product) => ({
     ...product,
-    category: product.category || "ไม่มีหมวดหมู่",
+    category: product.category || "สินค้าทั่วไป",
     categoryId: product.categoryId || null,
     oldPrice: product.oldPrice ?? null,
     stock: product.stock ?? null,
@@ -157,23 +207,40 @@ export default function Home() {
     highlights: Array.isArray(product.highlights) ? product.highlights : [],
     sold: "",
     rating: "",
-    deliverySpeed: product.deliverySpeed || "รอดำเนินการ",
+    deliverySpeed: product.deliverySpeed || "พร้อมจัดส่ง",
   })), [catalog.products]);
+
   const visibleProducts = useMemo(() => products.filter((product) => {
     const matchesCategory = category === "ทั้งหมด" || product.category === category;
     const matchesSearch = `${product.title} ${product.type} ${product.category}`.toLowerCase().includes(search.toLowerCase());
     return matchesCategory && matchesSearch;
   }), [category, products, search]);
+
+  const visibleMiniGames = useMemo(() => {
+    if (activeMiniGames.length === 0) return [];
+    const matchesCat = category === "ทั้งหมด" || category === miniGamesConfig.categoryName;
+    if (!matchesCat) return [];
+    return activeMiniGames.filter((g) => `${g.title} ${g.description} ${miniGamesConfig.categoryName}`.toLowerCase().includes(search.toLowerCase()));
+  }, [activeMiniGames, category, miniGamesConfig.categoryName, search]);
+
   const displayedOrders = useMemo(() => {
     if (orderFilter === "all") return orders;
     if (orderFilter === "completed") return orders.filter((order) => order.status === "completed");
     return orders.filter((order) => !["completed", "failed", "cancelled", "refunded"].includes(order.status));
   }, [orders, orderFilter]);
+
   const walletBalance = wallet?.balance ?? null;
   const totalCartItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalCartPrice = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   const featuredProduct = products.find((product) => product.isFeatured && isAvailable(product)) || products.find(isAvailable);
-  const categoryNames = ["ทั้งหมด", ...catalog.categories.filter((item) => item.isActive !== false).map((item) => item.name)];
+  const categoryNames = useMemo(() => {
+    const base = ["ทั้งหมด", ...catalog.categories.filter((item) => item.isActive !== false).map((item) => item.name)];
+    if (activeMiniGames.length > 0 && !base.includes(miniGamesConfig.categoryName)) {
+      base.push(miniGamesConfig.categoryName);
+    }
+    return base;
+  }, [catalog.categories, activeMiniGames.length, miniGamesConfig.categoryName]);
+
   const selectedCategory = category === "ทั้งหมด" ? null : catalog.categories.find((item) => item.isActive !== false && item.name === category) || null;
 
   const switchView = (next: View) => {
@@ -183,28 +250,34 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const addToCart = (product: Product) => {
+  const addToCart = (product: Product, quantity = 1) => {
     if (!isAvailable(product)) {
-      notify(product.productType === "digital" ? "สินค้านี้หมดสต็อกแล้ว" : "สินค้าประเภทนี้ยังไม่เปิดขายจนกว่าจะเชื่อมต่อผู้ให้บริการ");
+      notify("ขออภัย สินค้านี้หมดชั่วคราว");
       return;
     }
     sound.playClick();
     setCart((previous) => {
       const existing = previous.find((item) => item.product.id === product.id);
-      if (!existing) return [...previous, { product, quantity: 1 }];
       const limit = product.stockMode === "unlimited" ? 20 : Math.min(20, product.stock || 0);
-      return previous.map((item) => item.product.id === product.id ? { ...item, quantity: Math.min(limit, item.quantity + 1) } : item);
+      if (!existing) return [...previous, { product, quantity: Math.min(limit, quantity) }];
+      return previous.map((item) => item.product.id === product.id ? { ...item, quantity: Math.min(limit, item.quantity + quantity) } : item);
     });
     notify(`เพิ่ม ${product.title} ลงตะกร้าแล้ว`);
   };
 
+  const openQuickView = (product: Product) => {
+    sound.playClick();
+    setQuickViewProduct(product);
+    setQuickViewQty(1);
+  };
+
   const openBuyModal = (product: Product, quantity = 1) => {
     if (!isAvailable(product)) {
-      notify(product.productType === "digital" ? "สินค้านี้หมดสต็อกแล้ว" : "ยังไม่มีผู้ให้บริการเติมเกม/จัดส่งสำหรับสินค้านี้");
+      notify("ขออภัย สินค้านี้ยังไม่พร้อมจำหน่าย");
       return;
     }
-    if (cartOpen && cart.length > 1) notify(`ระบบสั่งซื้อทีละสินค้า: กำลังเลือก ${product.title} รายการอื่นยังไม่ถูกสั่งซื้อ`);
     sound.playClick();
+    setQuickViewProduct(null);
     setCheckoutProduct(product);
     const maximum = product.stockMode === "unlimited" ? 20 : Math.min(20, product.stock || 1);
     setCheckoutQty(Math.min(quantity, maximum));
@@ -220,7 +293,7 @@ export default function Home() {
     }
     refreshAccount();
     void refreshCatalog().catch(() => undefined);
-    notify(`บันทึกคำสั่งซื้อ ${order.orderNumber || order.id} แล้ว · สถานะ ${statusLabel(order.status)}`);
+    notify(`สั่งซื้อ ${order.orderNumber || order.id} สำเร็จ · สถานะ: ${statusLabel(order.status)}`);
   };
 
   const submitGift = async (event: FormEvent<HTMLFormElement>) => {
@@ -236,16 +309,16 @@ export default function Home() {
       const result = await bluearcApi.topUpTrueMoney(link, requestKey);
       if (result.status === "success" && typeof result.amount === "number" && result.amount > 0) {
         setTopupTone("success");
-        setTopupMessage(`ผู้ให้บริการยืนยัน ${money(result.amount)} แล้ว · Wallet บันทึกสำเร็จ`);
+        setTopupMessage(`เติมเงินเข้ากระเป๋าเรียบร้อยแล้ว ${money(result.amount)}`);
         sound.playSuccess();
         setGiftLink("");
         refreshAccount();
       } else if (result.status === "unknown") {
         setTopupTone("warning");
-        setTopupMessage(result.message || "ยังยืนยันผลกับผู้ให้บริการไม่ได้ จึงยังไม่เพิ่มเครดิตและจะไม่ส่งซองซ้ำอัตโนมัติ");
+        setTopupMessage(result.message || "อยู่ระหว่างตรวจสอบซองของขวัญ กรุณารอสักครู่แล้วเช็กยอดอีกครั้ง");
       } else {
         setTopupTone("warning");
-        setTopupMessage(result.message || "กำลังบันทึกผลที่ผู้ให้บริการยืนยัน ระบบจะไม่ส่งซองซ้ำ");
+        setTopupMessage(result.message || "กำลังดำเนินการเติมเงินเข้ากระเป๋าของคุณ");
       }
     } catch (error) {
       const apiError = error instanceof BlueArcApiError ? error : null;
@@ -257,10 +330,33 @@ export default function Home() {
         setTopupMessage(typeof apiError.payload.message === "string" ? apiError.payload.message : apiError.message);
       } else {
         setTopupTone("error");
-        setTopupMessage(error instanceof Error ? error.message : "ทำรายการไม่สำเร็จ");
+        setTopupMessage(error instanceof Error ? error.message : "เติมเงินไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
       }
     } finally {
       setTopupBusy(false);
+    }
+  };
+
+  const submitRedeemCode = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!user) { setLocation("/login"); return; }
+    const code = redeemInput.trim().toUpperCase();
+    if (!code) return;
+    setRedeemBusy(true);
+    setRedeemMessage("");
+    setRedeemTone("");
+    try {
+      const res = await bluearcApi.redeemCode(code);
+      setRedeemTone("success");
+      setRedeemMessage(res.message);
+      setRedeemInput("");
+      sound.playSuccess();
+      refreshAccount();
+    } catch (error) {
+      setRedeemTone("error");
+      setRedeemMessage(error instanceof Error ? error.message : "ไม่สามารถใช้โค้ดนี้ได้");
+    } finally {
+      setRedeemBusy(false);
     }
   };
 
@@ -269,33 +365,101 @@ export default function Home() {
       await bluearcApi.signOut();
       setUser(null);
       setIsAdmin(false);
+      setPersonalDiscount(null);
       setWallet(null);
       setOrders([]);
-      notify("ออกจากระบบแล้ว");
+      setFreeSpins(0);
+      notify("ออกจากระบบเรียบร้อยแล้ว");
     } catch (error) {
       notify(error instanceof Error ? error.message : "ออกจากระบบไม่สำเร็จ");
     }
   };
 
-  return <div className="store-app">
+  const playMiniGame = async (game: AdminMiniGame) => {
+    if (spinBusy) return;
+    if (!user) {
+      setActiveMiniGame(null);
+      setLocation("/login");
+      return;
+    }
+    sound.playClick();
+    setSpinBusy(true);
+    setGameResult(null);
+    try {
+      const result = await bluearcApi.playMiniGame(game.id);
+      setGameResult(result);
+      setFreeSpins(result.remainingFreeSpins);
+      refreshAccount();
+      sound.playSuccess();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "ไม่สามารถสุ่มรางวัลได้");
+    } finally {
+      setSpinBusy(false);
+    }
+  };
+
+  const copyText = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      notify("คัดลอกข้อมูลแล้ว");
+    } catch {
+      notify("กรุณาคัดลอกข้อความด้วยตนเอง");
+    }
+  };
+
+  const heroTitleLines = theme.heroTitle.split("\n");
+
+  return <div className={theme.surfaceMode === "dark" ? "store-app store-dark" : "store-app"} style={themeVars}>
     <div className="topline">
-      <span><Sparkles size={13} /> BlueArc Digital Store</span>
-      <span className="topline-message">ข้อมูลสินค้าและสถานะคำสั่งซื้อจากระบบจริง · ไม่แสดงรายการตัวอย่าง</span>
-      <span className="live-status-pill"><span style={catalogError ? { background: "#ef4444" } : catalogLoading ? { background: "#f59e0b" } : undefined} /> {catalogError ? "API ยังไม่พร้อม" : catalogLoading ? "กำลังเชื่อมต่อ" : "โหลดข้อมูล API แล้ว"}</span>
+      <span><Sparkles size={13} /> {theme.brandName} Digital Store</span>
+      <span className="topline-message">{theme.toplineText}</span>
+      <span className="live-status-pill"><span style={catalogError ? { background: "#ef4444" } : catalogLoading ? { background: "#f59e0b" } : undefined} /> {catalogError ? "กำลังปรับปรุงร้าน" : catalogLoading ? "กำลังเชื่อมต่อ" : "ร้านค้าพร้อมบริการ"}</span>
     </div>
 
     <header className="store-header"><div className="header-inner">
-      <Link href="/" className="brand-link" onClick={() => switchView("store")}><Brand /></Link>
+      <Link href="/" className="brand-link" onClick={() => switchView("store")}><Brand name={theme.brandName} logoUrl={theme.logoUrl} /></Link>
       <nav className={`main-nav ${mobileMenu ? "nav-open" : ""}`} aria-label="เมนูหลัก">
-        <button className={view === "store" ? "nav-item active" : "nav-item"} onClick={() => switchView("store")}>หน้าร้าน</button>
-        <button className={view === "game-topup" ? "nav-item active" : "nav-item"} onClick={() => switchView("game-topup")}>เติมเกม</button>
-        <button className={view === "wallet" ? "nav-item active" : "nav-item"} onClick={() => switchView("wallet")}>กระเป๋าเงิน</button>
-        <button className={view === "mini-games" ? "nav-item active" : "nav-item"} onClick={() => switchView("mini-games")}>มินิเกม</button>
-        <button className={view === "orders" ? "nav-item active" : "nav-item"} onClick={() => switchView("orders")}>คำสั่งซื้อ</button>
+        {storeMenus.filter((m) => m.visible).map((m) => {
+          if (m.id.startsWith("custom_") && m.customUrl && /^https?:\/\//i.test(m.customUrl)) {
+            return (
+              <a key={m.id} href={m.customUrl} target="_blank" rel="noopener noreferrer" className="nav-item" onClick={() => setMobileMenu(false)}>
+                {m.label}
+              </a>
+            );
+          }
+          const isActive =
+            (m.id === "home" && view === "store" && category === "ทั้งหมด") ||
+            (m.id === "wallet" && view === "wallet") ||
+            (m.id === "orders" && view === "orders") ||
+            (m.id === "minigame" && view === "store" && category === miniGamesConfig.categoryName);
+          const onNavClick = () => {
+            if (m.id === "wallet") return switchView("wallet");
+            if (m.id === "orders") return switchView("orders");
+            if (m.id === "support") { setMobileMenu(false); setInfoModal("contact"); return; }
+            if (m.id === "minigame") {
+              switchView("store");
+              setCategory(miniGamesConfig.categoryName);
+              setTimeout(() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" }), 60);
+              return;
+            }
+            if (m.id === "catalog") {
+              switchView("store");
+              setTimeout(() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" }), 60);
+              return;
+            }
+            switchView("store");
+            setCategory("ทั้งหมด");
+          };
+          return (
+            <button key={m.id} className={isActive ? "nav-item active" : "nav-item"} onClick={onNavClick}>
+              {m.label}
+            </button>
+          );
+        })}
       </nav>
       <div className="header-actions">
         <button className="icon-button sound-toggle-btn" onClick={toggleSound} aria-label={soundOn ? "ปิดเสียงเอฟเฟกต์" : "เปิดเสียงเอฟเฟกต์"}>{soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
-        {user ? <button className="balance-pill" onClick={() => switchView("wallet")}><Wallet size={16} /><span>{accountLoading ? "…" : walletBalance === null ? "Wallet ไม่พร้อม" : money(walletBalance)}</span></button> : <button className="balance-pill" onClick={() => setLocation("/login")}><Wallet size={16} /><span>เข้าสู่ระบบ</span></button>}
+        {user ? <button className="balance-pill" onClick={() => switchView("wallet")}><Wallet size={16} /><span>{accountLoading ? "…" : walletBalance === null ? "กระเป๋าเงิน" : money(walletBalance)}</span></button> : <button className="balance-pill" onClick={() => setLocation("/register")}><Sparkles size={15} /><span>สมัครสมาชิก</span></button>}
         <button className="icon-button cart-button" aria-label="เปิดตะกร้า" onClick={() => setCartOpen(true)}><ShoppingCart size={19} /><span>{totalCartItems}</span></button>
         {isAdmin ? <Link href="/admin" className="admin-link"><span className="admin-avatar">A</span><span>หลังบ้าน</span><ChevronDown size={14} /></Link> : user ? <button className="auth-user-button" onClick={() => void signOut()} title="ออกจากระบบ">{user.displayName || user.email} · ออกจากระบบ</button> : <button className="admin-link auth-login-link" onClick={() => setLocation("/login")}>เข้าสู่ระบบ</button>}
         <button className="icon-button menu-button" aria-label="เปิดเมนู" onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X size={21} /> : <Menu size={21} />}</button>
@@ -305,70 +469,295 @@ export default function Home() {
     <AnimatePresence>{notice && <motion.div className="toast-note" role="status" initial={{ opacity: 0, y: -10, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: .96 }}><BadgeCheck size={17} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="ปิดข้อความ"><X size={16} /></button></motion.div>}</AnimatePresence>
 
     <main className="content-width main-content">
-      {catalogError && <div className="api-error-banner" role="alert"><CircleHelp size={17} /><span>{catalogError} · หน้าร้านจะแสดงเฉพาะข้อมูลที่ดึงได้จากระบบจริง</span><button onClick={() => { setCatalogLoading(true); void refreshCatalog().catch((error) => setCatalogError(error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ")).finally(() => setCatalogLoading(false)); }}>ลองอีกครั้ง</button></div>}
-      {accountError && user && <div className="api-error-banner" role="alert"><CircleHelp size={17} /><span>ยังยืนยันยอด Wallet และคำสั่งซื้อจากระบบไม่ได้: {accountError}</span><button onClick={refreshAccount}>ลองอีกครั้ง</button></div>}
+      {catalogError && <div className="api-error-banner" role="alert"><CircleHelp size={17} /><span>ไม่สามารถโหลดรายการสินค้าได้ในขณะนี้ ({catalogError})</span><button onClick={() => { setCatalogLoading(true); void refreshCatalog().catch((error) => setCatalogError(error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ")).finally(() => setCatalogLoading(false)); }}>ลองอีกครั้ง</button></div>}
+      {accountError && user && <div className="api-error-banner" role="alert"><CircleHelp size={17} /><span>ยังโหลดข้อมูลบัญชีไม่ได้ในขณะนี้: {accountError}</span><button onClick={refreshAccount}>ลองอีกครั้ง</button></div>}
+
       {view === "store" && <>
-        <section className="hero-panel">
-          <div className="hero-copy"><span className="hero-kicker"><span className="kicker-line" /> BLUEARC DIGITAL STORE</span><h1>เลือกสินค้า<br /><span>สั่งซื้ออย่างมั่นใจ</span></h1><p>แค็ตตาล็อก ราคา และสต็อกอ่านจากระบบร้านค้าโดยตรง<br className="desktop-break" /> คำสั่งซื้อและ Wallet จะบันทึกเมื่อ backend ยืนยันเท่านั้น</p><div className="hero-actions"><button className="primary-button" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>เลือกดูสินค้า <ArrowRight size={17} /></button><button className="hero-secondary" onClick={() => switchView("wallet")}>เติม Wallet ด้วย TrueMoney <Gift size={16} /></button></div><div className="hero-trust"><span><ShieldCheck size={15} /> ชำระผ่าน Wallet</span><span><PackageCheck size={15} /> ติดตามสถานะจริง</span><span><Headphones size={15} /> จัดการโดยผู้ดูแล</span></div></div>
-          <div className="hero-art"><div className="hero-art-glow" />{featuredProduct ? <motion.button type="button" className="hero-floating-card" whileHover={{ y: -4, scale: 1.02 }} whileTap={{ scale: .98 }} onClick={() => openBuyModal(featuredProduct)}><span className="floating-card-icon"><Flame size={19} /></span><span><b>{featuredProduct.title}</b><small>{money(featuredProduct.price)} · {featuredProduct.stockMode === "unlimited" ? "พร้อมจำหน่าย" : `คงเหลือ ${featuredProduct.stock ?? 0}`}</small></span><span className="floating-arrow"><ArrowRight size={16} /></span></motion.button> : <div className="hero-floating-card hero-empty-card"><span className="floating-card-icon"><ShoppingBag size={19} /></span><span><b>ยังไม่มีสินค้าที่เปิดขาย</b><small>แค็ตตาล็อกจะแสดงเมื่อผู้ดูแลเพิ่มสินค้า</small></span></div>}</div>
-          <div className="hero-index"><span>BLUEARC</span><span className="hero-index-line" /><span>STORE</span></div>
+        {personalDiscount && personalDiscount.percent > 0 && (
+          <div className="vip-store-banner" role="status">
+            <Sparkles size={16} />
+            <span>
+              <b>สิทธิ์พิเศษของคุณ:</b> ลดทั้งร้าน <b>{personalDiscount.percent}%</b> ทุกคำสั่งซื้อ (คืนเงินส่วนลดเข้ากระเป๋าอัตโนมัติ)
+              {personalDiscount.note ? ` · ${personalDiscount.note}` : ""}
+            </span>
+          </div>
+        )}
+        <section className="hero-panel" style={theme.heroBannerUrl ? { backgroundImage: `linear-gradient(120deg, rgba(6,16,32,0.88), rgba(11,34,64,0.72)), url(${theme.heroBannerUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
+          <div className="hero-copy">
+            <span className="hero-kicker"><span className="kicker-line" /> {theme.heroEyebrow}</span>
+            <h1>{heroTitleLines[0]}<br /><span>{heroTitleLines.slice(1).join(" ") || "สั่งซื้ออย่างมั่นใจ"}</span></h1>
+            <p>{theme.heroSubtitle}</p>
+            <div className="hero-actions"><button className="primary-button" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>เลือกดูสินค้า <ArrowRight size={17} /></button><button className="hero-secondary" onClick={() => switchView("wallet")}>เติมเงิน / ใส่โค้ด <Gift size={16} /></button></div>
+            <div className="hero-trust"><span><ShieldCheck size={15} /> จ่ายผ่านกระเป๋าเงิน</span><span><PackageCheck size={15} /> ส่งอัตโนมัติ & เช็กสถานะได้</span><span><Headphones size={15} /> แอดมินคอยดูแล</span></div>
+          </div>
+          <div className="hero-art"><div className="hero-art-glow" />{featuredProduct ? <motion.button type="button" className="hero-floating-card" whileHover={{ y: -4, scale: 1.02 }} whileTap={{ scale: .98 }} onClick={() => openQuickView(featuredProduct)}><span className="floating-card-icon"><Flame size={19} /></span><span><b>{featuredProduct.title}</b><small>{money(featuredProduct.price)} · {featuredProduct.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${featuredProduct.stock ?? 0} ชิ้น`}</small></span><span className="floating-arrow"><ArrowRight size={16} /></span></motion.button> : <div className="hero-floating-card hero-empty-card"><span className="floating-card-icon"><ShoppingBag size={19} /></span><span><b>เตรียมพบกับสินค้าใหม่</b><small>ร้านค้ากำลังอัปเดตสต็อกสินค้า</small></span></div>}</div>
+          <div className="hero-index"><span>{theme.brandName.toUpperCase()}</span><span className="hero-index-line" /><span>STORE</span></div>
         </section>
 
         <section className="quick-services" aria-label="บริการร้าน">
-          <button onClick={() => switchView("game-topup")} className="service-card"><span className="service-icon service-cyan"><Gamepad2 size={20} /></span><span><b>เติมเกม</b><small>ยังไม่เปิดจนกว่าจะมี provider</small></span><ArrowRight size={16} className="service-arrow" /></button>
-          <button onClick={() => switchView("wallet")} className="service-card"><span className="service-icon service-purple"><Gift size={20} /></span><span><b>เติม Wallet</b><small>TrueMoney Gift API</small></span><ArrowRight size={16} className="service-arrow" /></button>
-          <button onClick={() => switchView("orders")} className="service-card"><span className="service-icon service-green"><PackageCheck size={20} /></span><span><b>คำสั่งซื้อ</b><small>ดูสถานะที่บันทึกจากระบบ</small></span><ArrowRight size={16} className="service-arrow" /></button>
+          <button onClick={() => switchView("wallet")} className="service-card"><span className="service-icon service-purple"><Gift size={20} /></span><span><b>เติมเงิน & แลกโค้ด</b><small>TrueMoney Gift หรือกรอกโค้ดรับสิทธิ์</small></span><ArrowRight size={16} className="service-arrow" /></button>
+          <button onClick={() => switchView("orders")} className="service-card"><span className="service-icon service-green"><PackageCheck size={20} /></span><span><b>เช็กออเดอร์ของฉัน</b><small>รับโค้ดสินค้าและติดตามสถานะ</small></span><ArrowRight size={16} className="service-arrow" /></button>
+          <button onClick={() => setInfoModal("contact")} className="service-card"><span className="service-icon service-cyan"><Headphones size={20} /></span><span><b>ติดต่อแอดมิน</b><small>สอบถามหรือแจ้งปัญหาได้ทันที</small></span><ArrowRight size={16} className="service-arrow" /></button>
         </section>
 
         <section className="section-block product-section" id="catalog">
-          <div className="section-heading"><div><span className="section-eyebrow">LIVE CATALOG</span><h2>สินค้าในร้าน <span className="heading-dot">.</span></h2><p>แสดงเฉพาะสินค้าที่ดึงได้จาก Supabase ไม่มีรายการตัวอย่าง</p></div><button className="text-link" onClick={() => { setCategory("ทั้งหมด"); setSearch(""); }}>ล้างตัวกรอง <ArrowRight size={15} /></button></div>
-          <div className="filter-row"><div className="category-tabs">{categoryNames.map((name) => <button key={name} className={category === name ? "category-chip selected" : "category-chip"} onClick={() => setCategory(name)}>{name}</button>)}</div><label className="search-box"><Search size={16} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ค้นหาสินค้า..." /></label></div>
+          <div className="section-heading"><div><span className="section-eyebrow">SHOP CATALOG</span><h2>สินค้าทั้งหมดในร้าน <span className="heading-dot">.</span></h2><p>เลือกหมวดหมู่ที่สนใจ หรือค้นหาสินค้าที่ต้องการได้เลย</p></div><button className="text-link" onClick={() => { setCategory("ทั้งหมด"); setSearch(""); }}>ดูทั้งหมด <ArrowRight size={15} /></button></div>
+          <div className="filter-row"><div className="category-tabs">{categoryNames.map((name) => <button key={name} className={category === name ? "category-chip selected" : "category-chip"} onClick={() => setCategory(name)}>{name}</button>)}</div><label className="search-box"><Search size={16} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ค้นหาสินค้าที่ต้องการ..." /></label></div>
           {selectedCategory?.bannerUrl && <div className="category-banner" role="group" aria-label={`แบนเนอร์หมวดหมู่ ${selectedCategory.name}`}><img src={selectedCategory.bannerUrl} alt="" aria-hidden="true" loading="lazy" /><div className="category-banner-copy"><span>หมวดหมู่สินค้า</span><h3>{selectedCategory.name}</h3>{selectedCategory.description && <p>{selectedCategory.description}</p>}</div></div>}
-          {catalogLoading ? <div className="empty-state"><span className="loading-indicator" /><b>กำลังโหลดแค็ตตาล็อกจากระบบ…</b></div> : <div className="product-grid">{visibleProducts.map((product) => {
-            const available = isAvailable(product);
-            const unsupported = product.productType !== "digital";
-            return <motion.article className="product-card" key={product.id} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 320, damping: 24 }}>
-              <div className="product-card-clickable" onClick={() => available && openBuyModal(product)} role={available ? "button" : undefined} tabIndex={available ? 0 : undefined} onKeyDown={(event) => { if (available && event.key === "Enter") openBuyModal(product); }}>
-                <div className={`product-art ${product.tone}`}><ProductArtwork productId={product.id} tone={product.tone} size="card" imageUrl={product.imageUrl || undefined} icon={product.icon} />{product.badge && <span className="product-badge">{product.badge}</span>}{discountFor(product) > 0 && <span className="product-discount-chip">ลด {discountFor(product)}%</span>}{!available && <span className="product-out-of-stock-chip">{unsupported ? "ยังไม่เปิดขาย" : "หมดสต็อก"}</span>}<span className="product-speed-pill"><ShieldCheck size={11} /> ตรวจสอบก่อนส่งมอบ</span></div>
-                <div className="product-info-top"><span className="product-type">{product.category} <span className="type-dot">·</span> {product.type}</span><h3>{product.title}</h3><p>{product.description || ""}</p></div>
-              </div>
-              <div className="product-info-bottom"><div className="product-bottom"><div><strong>{money(product.price)}</strong>{product.oldPrice && product.oldPrice > product.price && <del>{money(product.oldPrice)}</del>}</div></div><div className="product-action-row"><button className="buy-now-button" disabled={!available} onClick={() => openBuyModal(product)}>{available ? <>สั่งซื้อเลย <ArrowRight size={14} /></> : unsupported ? "ผู้ให้บริการยังไม่เชื่อม" : "หมดสต็อก"}</button><button className="add-button" disabled={!available} aria-label={`เพิ่ม ${product.title} ลงตะกร้า`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
-            </motion.article>;
-          })}</div>}
-          {!catalogLoading && visibleProducts.length === 0 && <div className="empty-state"><Search size={24} /><b>{products.length === 0 ? "ยังไม่มีสินค้าในแค็ตตาล็อก" : `ไม่พบสินค้าที่ตรงกับ “${search}”`}</b><span>{products.length === 0 ? "ผู้ดูแลสามารถเพิ่มหมวดหมู่และสินค้าจริงได้จากหน้า Admin" : "ลองเปลี่ยนคำค้นหาหรือหมวดหมู่"}</span>{isAdmin && products.length === 0 && <Link href="/admin" className="primary-button">ไปหน้า Admin <ArrowRight size={15} /></Link>}</div>}
+
+          {catalogLoading ? (
+            <div className="product-grid" aria-label="กำลังโหลดสินค้า">
+              {[0, 1, 2, 3].map((idx) => (
+                <div className="product-card product-skeleton" key={idx}>
+                  <div className="skeleton-box skeleton-art" />
+                  <div className="skeleton-box skeleton-line short" />
+                  <div className="skeleton-box skeleton-line" />
+                  <div className="skeleton-box skeleton-line btn" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="product-grid">
+              {visibleProducts.map((product) => {
+                const available = isAvailable(product);
+                return <motion.article className="product-card" key={product.id} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 320, damping: 24 }}>
+                  <div className="product-card-clickable" onClick={() => openQuickView(product)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") openQuickView(product); }}>
+                    <div className={`product-art ${product.tone}`}><ProductArtwork productId={product.id} tone={product.tone} size="card" imageUrl={product.imageUrl || undefined} icon={product.icon} />{product.badge && <span className="product-badge">{product.badge}</span>}{discountFor(product) > 0 && <span className="product-discount-chip">ลด {discountFor(product)}%</span>}{!available && <span className="product-out-of-stock-chip">สินค้าหมด</span>}<span className="product-speed-pill"><ShieldCheck size={11} /> {product.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${product.stock ?? 0}`}</span></div>
+                    <div className="product-info-top"><span className="product-type">{product.category} <span className="type-dot">·</span> {product.type}</span><h3>{product.title}</h3><p>{product.description || ""}</p></div>
+                  </div>
+                  <div className="product-info-bottom"><div className="product-bottom"><div><strong>{money(product.price)}</strong>{product.oldPrice && product.oldPrice > product.price && <del>{money(product.oldPrice)}</del>}</div></div><div className="product-action-row"><button className="buy-now-button" disabled={!available} onClick={() => openBuyModal(product)}>{available ? <>สั่งซื้อเลย <ArrowRight size={14} /></> : "สินค้าหมด"}</button><button className="add-button" disabled={!available} aria-label={`เพิ่ม ${product.title} ลงตะกร้า`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
+                </motion.article>;
+              })}
+
+              {visibleMiniGames.map((game) => (
+                <motion.article className="product-card" key={game.id} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 320, damping: 24 }}>
+                  <div className="product-card-clickable" onClick={() => { setActiveMiniGame(game); setGameResult(null); }} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") { setActiveMiniGame(game); setGameResult(null); } }}>
+                    <div className="product-art lavender">
+                      <ProductArtwork productId={game.id} tone="lavender" size="card" imageUrl={game.prizes.find((p) => p.imageUrl)?.imageUrl || undefined} icon="🎁" />
+                      {game.badge && <span className="product-badge">{game.badge}</span>}
+                      <span className="product-speed-pill"><Gift size={11} /> {game.prizes.length} รางวัล</span>
+                    </div>
+                    <div className="product-info-top">
+                      <span className="product-type">{miniGamesConfig.categoryName} <span className="type-dot">·</span> ลุ้นรางวัล</span>
+                      <h3>{game.title}</h3>
+                      <p>{game.description || "ร่วมสนุกลุ้นรับของรางวัลพิเศษจากทางร้าน"}</p>
+                    </div>
+                  </div>
+                  <div className="product-info-bottom">
+                    <div className="product-bottom"><div><strong>{game.price > 0 ? money(game.price) : "เล่นฟรี"}</strong></div></div>
+                    <div className="product-action-row">
+                      <button className="buy-now-button" onClick={() => { setActiveMiniGame(game); setGameResult(null); }}>
+                        ร่วมสนุกเลย <ArrowRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </motion.article>
+              ))}
+            </div>
+          )}
+
+          {!catalogLoading && visibleProducts.length === 0 && visibleMiniGames.length === 0 && (
+            <div className="empty-state">
+              <Search size={24} />
+              <b>{products.length === 0 && activeMiniGames.length === 0 ? "ร้านค้ากำลังเตรียมสินค้าใหม่" : `ไม่พบรายการที่ตรงกับ “${search}”`}</b>
+              <span>{products.length === 0 && activeMiniGames.length === 0 ? "แอดมินสามารถเพิ่มหมวดหมู่และสินค้าใหม่ได้จากหน้าหลังบ้าน" : "ลองเปลี่ยนคำค้นหาหรือเลือกดูหมวดหมู่อื่นดูนะครับ"}</span>
+              {isAdmin && products.length === 0 && <Link href="/admin" className="primary-button">ไปหน้าหลังบ้าน <ArrowRight size={15} /></Link>}
+            </div>
+          )}
         </section>
 
-        <section className="promo-strip"><div className="promo-icon"><Gamepad2 size={24} /></div><div><span>ARCADE MODE</span><h3>มินิเกมเพื่อความบันเทิง</h3><p>มีแอนิเมชันและผลจำลองบนอุปกรณ์นี้เท่านั้น ไม่มีการเพิ่มหรือตัด Wallet</p></div><button onClick={() => switchView("mini-games")} className="promo-button">เล่นมินิเกม <ArrowRight size={15} /></button><div className="promo-decoration">✦</div></section>
-
-        <section className="trust-row"><div><ShieldCheck size={20} /><span><b>สถานะตามจริง</b><small>ไม่แสดงว่าจัดส่งสำเร็จหากยังไม่มีการยืนยัน</small></span></div><div><Zap size={20} /><span><b>Wallet ผ่าน API</b><small>เติมเครดิตเมื่อผู้ให้บริการยืนยันเท่านั้น</small></span></div><div><CircleHelp size={20} /><span><b>คำสั่งซื้อมีผู้ดูแลดำเนินการ</b><small>การเติมเกมอัตโนมัติยังไม่เปิดใช้งาน</small></span></div></section>
+        <section className="trust-row">
+          <div><ShieldCheck size={20} /><span><b>อัปเดตสถานะจริง</b><small>เช็กความคืบหน้าและรับสินค้าได้ทันที</small></span></div>
+          <div><Zap size={20} /><span><b>เติมเงิน & โค้ดไว</b><small>รองรับ TrueMoney Gift และโค้ดแจกรางวัล</small></span></div>
+          <div><CircleHelp size={20} /><span><b>มีแอดมินคอยช่วย</b><small>ติดขัดตรงไหนทักหาทีมงานได้ทันที</small></span></div>
+        </section>
       </>}
 
-      {view === "game-topup" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> เติมเกม</div><div className="page-title-row"><div><span className="section-eyebrow">GAME TOP-UP</span><h1>เติมเกมยังไม่เปิดให้บริการ</h1><p>ยังไม่มี API และ fulfillment provider สำหรับส่งไอเทมเข้าเกม</p></div></div><div className="provider-disabled-card"><span className="provider-disabled-icon"><Gamepad2 size={24} /></span><h2>ปิดการส่งคำสั่งและหัก Wallet ชั่วคราว</h2><p>เมื่อได้รับ API และยืนยันการส่งสินค้าจริงแล้ว จึงจะเปิดระบบเติมเกมได้ ตอนนี้หน้านี้จะไม่สร้าง order หรือแสดงผลสำเร็จจากเบราว์เซอร์</p><button className="outline-button" onClick={() => switchView("store")}>กลับไปเลือกสินค้าที่เปิดขาย <ArrowRight size={15} /></button></div></section>}
+      {view === "wallet" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> กระเป๋าเงิน</div><div className="page-title-row"><div><span className="section-eyebrow">MY WALLET</span><h1>กระเป๋าเงินของฉัน</h1><p>เช็กยอดเงิน เติมซอง TrueMoney หรือกรอกโค้ดรับสิทธิ์ได้ที่นี่</p></div></div>
+        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อใช้งานกระเป๋าเงิน</h2><p>ยอดเงิน ประวัติการเติม และโค้ดรับสิทธิ์จะถูกเก็บไว้อย่างปลอดภัยในบัญชีของคุณ</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ / สมัครสมาชิก <ArrowRight size={15} /></button></div> : <>
+          <div className="wallet-hero-card"><div><span className="wallet-label"><Wallet size={15} /> ยอดเงินคงเหลือในกระเป๋า</span><div className="wallet-total">{accountLoading ? "กำลังโหลด…" : walletBalance === null ? "กำลังตรวจสอบยอด" : money(walletBalance)}</div><p>สิทธิ์สุ่มมินิเกมฟรีคงเหลือ: <b>{freeSpins} ครั้ง</b></p></div><div className="wallet-card-art"><span className="wallet-orbit orbit-a" /><span className="wallet-orbit orbit-b" /><span className="wallet-mark">{theme.brandName.slice(0, 2).toUpperCase()}</span><span className="wallet-card-label">{theme.brandName.toUpperCase()} · MEMBER WALLET</span></div></div>
+          <div className="wallet-columns">
+            <div className="wallet-left-stack">
+              <div className="form-panel"><div className="panel-title"><div><h2>เติมเงินผ่านซองของขวัญ TrueMoney</h2><p>วางลิงก์ซองอั่งเปาเพื่อเติมเงินเข้ากระเป๋า</p></div><span className="channel-icon"><Gift size={18} /></span></div><div className="channel-selector"><div className="channel-option selected"><span className="channel-dot tm-dot">T</span><span><b>ซองของขวัญ TrueMoney</b><small>ยอดเงินเข้ากระเป๋าทันทีหลังตรวจสอบซองสำเร็จ</small></span><span className="radio-mark" /></div></div><form onSubmit={submitGift}><label className="field-label">ลิงก์ซองของขวัญ TrueMoney<input required type="url" value={giftLink} onChange={(event) => setGiftLink(event.target.value)} placeholder="https://gift.truemoney.com/campaign/?v=..." autoComplete="url" /></label><button className="primary-button form-submit" type="submit" disabled={topupBusy}>{topupBusy ? "กำลังตรวจสอบซองของขวัญ…" : "ยืนยันการเติมเงิน"} <ArrowRight size={17} /></button></form><div className="warning-note"><ShieldCheck size={15} /><span>ลิงก์ซองจะถูกใช้เติมเงินเพียงครั้งเดียว ไม่มีการหักซ้ำ หากพบปัญหาติดต่อแอดมินได้ทันที</span></div>{topupMessage && <div className={`topup-result ${topupTone}`} role="status"><b>{topupTone === "success" ? "เติมเงินสำเร็จ" : topupTone === "error" ? "เติมเงินไม่สำเร็จ" : "กำลังตรวจสอบ"}</b><span>{topupMessage}</span></div>}</div>
 
-      {view === "wallet" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> กระเป๋าเงิน</div><div className="page-title-row"><div><span className="section-eyebrow">MY WALLET</span><h1>กระเป๋าเงินของฉัน</h1><p>ยอดคงเหลือและประวัติอ่านจาก Wallet ledger ของบัญชีที่เข้าสู่ระบบ</p></div></div>
-        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดู Wallet</h2><p>ยอดเงินและประวัติธุรกรรมเป็นข้อมูลส่วนตัวของสมาชิก</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ / สมัครสมาชิก <ArrowRight size={15} /></button></div> : <>
-          <div className="wallet-hero-card"><div><span className="wallet-label"><Wallet size={15} /> ยอดเงินคงเหลือในกระเป๋า</span><div className="wallet-total">{accountLoading ? "กำลังโหลด…" : walletBalance === null ? "ไม่สามารถยืนยันยอดได้" : money(walletBalance)}</div><p>ยอดนี้อ่านจากระบบ Wallet ของบัญชีที่เข้าสู่ระบบ</p></div><div className="wallet-card-art"><span className="wallet-orbit orbit-a" /><span className="wallet-orbit orbit-b" /><span className="wallet-mark">BA</span><span className="wallet-card-label">BLUEARC · MEMBER WALLET</span></div></div>
-          <div className="wallet-columns"><div className="form-panel"><div className="panel-title"><div><h2>เติมเงินผ่าน TrueMoney Gift</h2><p>ส่งลิงก์ให้ระบบตรวจสอบก่อนเพิ่มเครดิต</p></div><span className="channel-icon"><Gift size={18} /></span></div><div className="channel-selector"><div className="channel-option selected"><span className="channel-dot tm-dot">T</span><span><b>TrueMoney Gift (ซองอั่งเปา)</b><small>ยอดเงินใช้ตาม response ที่ผู้ให้บริการยืนยัน</small></span><span className="radio-mark" /></div></div><form onSubmit={submitGift}><label className="field-label">ลิงก์ซองของขวัญ TrueMoney<input required type="url" value={giftLink} onChange={(event) => setGiftLink(event.target.value)} placeholder="https://gift.truemoney.com/campaign/?v=..." autoComplete="url" /></label><button className="primary-button form-submit" type="submit" disabled={topupBusy}>{topupBusy ? "กำลังตรวจสอบกับผู้ให้บริการ…" : "ตรวจสอบและเติมเข้า Wallet"} <ArrowRight size={17} /></button></form><div className="warning-note"><ShieldCheck size={15} /><span>ระบบไม่บันทึกลิงก์จริงและไม่ส่งซองซ้ำอัตโนมัติ หากผลกำกวมจะยังไม่เพิ่มเครดิต</span></div>{topupMessage && <div className={`topup-result ${topupTone}`} role="status"><b>{topupTone === "success" ? "ยืนยันรายการแล้ว" : topupTone === "error" ? "ผู้ให้บริการแจ้งข้อผิดพลาด" : "ยังไม่ยืนยันเครดิต"}</b><span>{topupMessage}</span></div>}</div>
-            <div className="history-panel"><div className="panel-title"><div><h2>ประวัติ Wallet</h2><p>รายการจริงล่าสุดจาก ledger</p></div><button className="icon-button small-icon" onClick={refreshAccount} aria-label="รีเฟรชประวัติ"><ArrowDownLeft size={16} /></button></div><div className="wallet-history-list">{wallet?.history.map((item) => <div className="history-item" key={item.id}><span className="history-icon">{item.direction === "credit" ? <ArrowDownLeft size={17} /> : <ShoppingBag size={16} />}</span><span className="history-copy"><b>{item.description}</b><small>{dateTime(item.createdAt)} · {item.referenceType}</small></span><strong className={item.direction === "credit" ? "amount-plus" : "amount-minus"}>{item.direction === "credit" ? "+" : "−"}{money(item.amount)}</strong></div>)}{!accountLoading && wallet?.history.length === 0 && <div className="empty-state"><Wallet size={22} /><b>ยังไม่มีรายการ Wallet</b><span>ประวัติจะปรากฏเมื่อมีธุรกรรมที่ backend ยืนยัน</span></div>}</div></div></div>
+              <div className="form-panel">
+                <div className="panel-title"><div><h2>กรอกโค้ด / แลกรับสิทธิ์</h2><p>ใช้ได้ทั้งโค้ดแจกเงิน โค้ดสุ่มมินิเกมฟรี และเช็กโค้ดส่วนลด</p></div><span className="channel-icon"><Ticket size={18} /></span></div>
+                <form onSubmit={submitRedeemCode}>
+                  <label className="field-label">รหัสโค้ด
+                    <input required value={redeemInput} onChange={(e) => setRedeemInput(e.target.value.toUpperCase())} placeholder="เช่น WELCOME50 หรือ FREEGAME" maxLength={40} />
+                  </label>
+                  <button className="primary-button form-submit" type="submit" disabled={redeemBusy}>{redeemBusy ? "กำลังตรวจสอบโค้ด…" : "แลกโค้ดเลย"} <ArrowRight size={17} /></button>
+                </form>
+                {redeemMessage && <div className={`topup-result ${redeemTone}`} role="status"><b>{redeemTone === "success" ? "สำเร็จ" : "ไม่สามารถใช้โค้ดได้"}</b><span>{redeemMessage}</span></div>}
+              </div>
+            </div>
+
+            <div className="history-panel"><div className="panel-title"><div><h2>ประวัติการใช้งานกระเป๋าเงิน</h2><p>รายการเติมเงินและการสั่งซื้อล่าสุด</p></div><button className="icon-button small-icon" onClick={refreshAccount} aria-label="รีเฟรชประวัติ"><ArrowDownLeft size={16} /></button></div><div className="wallet-history-list">{wallet?.history.map((item) => <div className="history-item" key={item.id}><span className="history-icon">{item.direction === "credit" ? <ArrowDownLeft size={17} /> : <ShoppingBag size={16} />}</span><span className="history-copy"><b>{item.description}</b><small>{dateTime(item.createdAt)}</small></span><strong className={item.direction === "credit" ? "amount-plus" : "amount-minus"}>{item.direction === "credit" ? "+" : "−"}{money(item.amount)}</strong></div>)}{!accountLoading && wallet?.history.length === 0 && <div className="empty-state"><Wallet size={22} /><b>ยังไม่มีรายการในกระเป๋าเงิน</b><span>เมื่อมีการเติมเงินหรือสั่งซื้อ รายการจะมาโชว์ตรงนี้ทันที</span></div>}</div></div>
+          </div>
         </>}
       </section>}
 
-      {view === "mini-games" && <MiniGamesSection settings={defaultMiniGameSettings} />}
-
-      {view === "orders" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> คำสั่งซื้อของฉัน</div><div className="page-title-row"><div><span className="section-eyebrow">ORDER HISTORY</span><h1>รายการคำสั่งซื้อ</h1><p>สถานะและสินค้าอ้างอิงจากคำสั่งซื้อของบัญชีนี้</p></div></div>
-        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดูคำสั่งซื้อ</h2><p>ประวัติคำสั่งซื้อแสดงเฉพาะบัญชีที่เป็นเจ้าของ</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ <ArrowRight size={15} /></button></div> : <div className="orders-panel"><div className="orders-toolbar"><div className="category-tabs"><button className={orderFilter === "all" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("all")}>ทั้งหมด ({orders.length})</button><button className={orderFilter === "processing" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("processing")}>กำลังดำเนินการ ({orders.filter((order) => !["completed", "failed", "cancelled", "refunded"].includes(order.status)).length})</button><button className={orderFilter === "completed" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("completed")}>เสร็จแล้ว ({orders.filter((order) => order.status === "completed").length})</button></div><button className="outline-button compact" onClick={refreshAccount}>รีเฟรชสถานะ <ArrowDownLeft size={15} /></button></div>
-          {accountLoading ? <div className="empty-state"><b>กำลังโหลดคำสั่งซื้อ…</b></div> : accountError ? <div className="empty-state" role="alert"><CircleHelp size={23} /><b>ยังโหลดคำสั่งซื้อไม่ได้</b><span>{accountError}</span><button className="outline-button" onClick={refreshAccount}>ลองอีกครั้ง</button></div> : displayedOrders.length === 0 ? <div className="empty-state"><PackageCheck size={23} /><b>ไม่มีคำสั่งซื้อในรายการนี้</b><span>จะมีรายการแสดงเมื่อ backend บันทึกคำสั่งซื้อจริง</span></div> : <div className="order-table-wrap"><table className="order-table"><thead><tr><th>เลขคำสั่งซื้อ</th><th>สินค้า</th><th>วันที่สั่งซื้อ</th><th>ยอดรวม</th><th>สถานะ</th><th /></tr></thead><tbody>{displayedOrders.map((order) => <tr key={order.id}><td><b>{order.orderNumber}</b><small>{order.paymentMethod || "Wallet"}</small></td><td><OrderProductLabel order={order} /></td><td>{dateTime(order.createdAt)}</td><td><b>{money(order.total)}</b></td><td><span className={`status-chip ${order.status === "completed" ? "status-done" : "status-processing"}`}><span />{statusLabel(order.status)}</span></td><td><button className="text-link small-link" onClick={() => setSelectedOrder(order)}>ดูรายละเอียด</button></td></tr>)}</tbody></table></div>}
+      {view === "orders" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> คำสั่งซื้อของฉัน</div><div className="page-title-row"><div><span className="section-eyebrow">ORDER HISTORY</span><h1>รายการคำสั่งซื้อ</h1><p>ติดตามสถานะและดูรายละเอียดสินค้าที่คุณสั่งซื้อไว้</p></div></div>
+        {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดูคำสั่งซื้อ</h2><p>รายการสั่งซื้อทั้งหมดจะแสดงเฉพาะในบัญชีของคุณเท่านั้น</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ <ArrowRight size={15} /></button></div> : <div className="orders-panel"><div className="orders-toolbar"><div className="category-tabs"><button className={orderFilter === "all" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("all")}>ทั้งหมด ({orders.length})</button><button className={orderFilter === "processing" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("processing")}>กำลังจัดส่ง ({orders.filter((order) => !["completed", "failed", "cancelled", "refunded"].includes(order.status)).length})</button><button className={orderFilter === "completed" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("completed")}>ส่งมอบแล้ว ({orders.filter((order) => order.status === "completed").length})</button></div><button className="outline-button compact" onClick={refreshAccount}>อัปเดตสถานะ <ArrowDownLeft size={15} /></button></div>
+          {accountLoading ? <div className="empty-state"><b>กำลังโหลดคำสั่งซื้อ…</b></div> : accountError ? <div className="empty-state" role="alert"><CircleHelp size={23} /><b>โหลดคำสั่งซื้อไม่สำเร็จ</b><span>{accountError}</span><button className="outline-button" onClick={refreshAccount}>ลองอีกครั้ง</button></div> : displayedOrders.length === 0 ? <div className="empty-state"><PackageCheck size={23} /><b>ยังไม่มีรายการคำสั่งซื้อ</b><span>ลองเลือกซื้อสินค้าสักชิ้น แล้วมาติดตามออเดอร์ได้ที่นี่เลย</span></div> : <div className="order-table-wrap"><table className="order-table"><thead><tr><th>เลขออเดอร์</th><th>สินค้า</th><th>วันที่สั่งซื้อ</th><th>ยอดรวม</th><th>สถานะ</th><th /></tr></thead><tbody>{displayedOrders.map((order) => <tr key={order.id}><td><b>{order.orderNumber}</b><small>{order.paymentMethod || "BlueArc Wallet"}</small></td><td><OrderProductLabel order={order} /></td><td>{dateTime(order.createdAt)}</td><td><b>{money(order.total)}</b></td><td><span className={`status-chip ${order.status === "completed" ? "status-done" : "status-processing"}`}><span />{statusLabel(order.status)}</span></td><td><button className="text-link small-link" onClick={() => setSelectedOrder(order)}>ดูรายละเอียด</button></td></tr>)}</tbody></table></div>}
         </div>}
       </section>}
     </main>
 
-    <footer className="store-footer"><div className="content-width footer-inner"><div><Brand /><p>BlueArc Digital Store · สถานะธุรกรรมอ้างอิงจากระบบจริง</p></div><div className="footer-links"><button onClick={() => notify("กำลังปรับปรุงเนื้อหาเงื่อนไขการใช้บริการ")}>ข้อกำหนดการใช้งาน</button><button onClick={() => notify("ข้อมูลบัญชีและ Wallet ใช้เฉพาะการดำเนินการใน BlueArc")}>ความเป็นส่วนตัว</button><button onClick={() => notify("กรุณาติดต่อผู้ดูแลร้านผ่านช่องทางที่เจ้าของร้านกำหนด")}>ติดต่อผู้ดูแล</button></div><span className="footer-copy">© {new Date().getFullYear()} BlueArc</span></div></footer>
+    <footer className="store-footer"><div className="content-width footer-inner"><div><Brand name={theme.brandName} logoUrl={theme.logoUrl} /><p>{theme.footerText}</p></div><div className="footer-links"><button onClick={() => setInfoModal("terms")}>ข้อกำหนดการใช้งาน</button><button onClick={() => setInfoModal("privacy")}>ความเป็นส่วนตัว</button><button onClick={() => setInfoModal("contact")}>ติดต่อผู้ดูแล</button></div><span className="footer-copy">© {new Date().getFullYear()} {theme.brandName}</span></div></footer>
 
-    {cartOpen && <div className="modal-scrim" onClick={() => setCartOpen(false)}><section className="cart-drawer" onClick={(event) => event.stopPropagation()}><div className="drawer-heading"><div><span className="section-eyebrow">YOUR CART</span><h2>ตะกร้าสินค้า <span>({totalCartItems} ชิ้น)</span></h2></div><button className="icon-button" onClick={() => setCartOpen(false)} aria-label="ปิดตะกร้า"><X size={19} /></button></div>{cart.length === 0 ? <div className="empty-cart"><span className="empty-cart-icon"><ShoppingBag size={24} /></span><b>ตะกร้ายังว่าง</b><p>เพิ่มสินค้าจากแค็ตตาล็อกจริงเพื่อเริ่มสั่งซื้อ</p><button className="primary-button" onClick={() => setCartOpen(false)}>ไปเลือกสินค้า <ArrowRight size={15} /></button></div> : <><div className="cart-items">{cart.map((item) => <div className="cart-item" key={item.product.id}><ProductArtwork productId={item.product.id} tone={item.product.tone} size="thumb" imageUrl={item.product.imageUrl || undefined} icon={item.product.icon} /><div className="cart-item-info"><b>{item.product.title}</b><small>{item.product.type}</small><div className="cart-qty-inline"><button type="button" onClick={() => setCart((previous) => previous.map((line) => line.product.id === item.product.id ? { ...line, quantity: line.quantity - 1 } : line).filter((line) => line.quantity > 0))}><Minus size={11} /></button><span>{item.quantity}</span><button type="button" onClick={() => setCart((previous) => previous.map((line) => line.product.id === item.product.id ? { ...line, quantity: Math.min(line.product.stockMode === "unlimited" ? 20 : line.product.stock || 1, line.quantity + 1) } : line))}><Plus size={11} /></button></div></div><strong>{money(item.product.price * item.quantity)}</strong><button aria-label="ลบสินค้า" onClick={() => setCart((previous) => previous.filter((line) => line.product.id !== item.product.id))}><X size={15} /></button></div>)}</div><div className="cart-total-row"><span>ยอดรวมโดยประมาณ</span><b>{money(totalCartPrice)}</b></div><p className="cart-note">ราคาสุดท้ายและสต็อกจะถูกตรวจซ้ำจากฐานข้อมูลก่อนตัด Wallet</p><button className="primary-button form-submit" onClick={() => { const first = cart[0]; if (!first) return; setCartOpen(false); openBuyModal(first.product, first.quantity); }}>ดำเนินการสั่งซื้อ <ArrowRight size={15} /></button></>}</section></div>}
+    {cartOpen && <div className="modal-scrim" onClick={() => setCartOpen(false)}><section className="cart-drawer" onClick={(event) => event.stopPropagation()}><div className="drawer-heading"><div><span className="section-eyebrow">YOUR CART</span><h2>ตะกร้าสินค้า <span>({totalCartItems} ชิ้น)</span></h2></div><button className="icon-button" onClick={() => setCartOpen(false)} aria-label="ปิดตะกร้า"><X size={19} /></button></div>{cart.length === 0 ? <div className="empty-cart"><span className="empty-cart-icon"><ShoppingBag size={24} /></span><b>ตะกร้ายังว่างอยู่เลย</b><p>ลองเลือกสินค้าที่ถูกใจใส่ตะกร้าไว้ก่อนได้นะ</p><button className="primary-button" onClick={() => setCartOpen(false)}>ไปเลือกสินค้า <ArrowRight size={15} /></button></div> : <><div className="cart-items">{cart.map((item) => <div className="cart-item" key={item.product.id}><ProductArtwork productId={item.product.id} tone={item.product.tone} size="thumb" imageUrl={item.product.imageUrl || undefined} icon={item.product.icon} /><div className="cart-item-info"><b>{item.product.title}</b><small>{item.product.type}</small><div className="cart-qty-inline"><button type="button" onClick={() => setCart((previous) => previous.map((line) => line.product.id === item.product.id ? { ...line, quantity: line.quantity - 1 } : line).filter((line) => line.quantity > 0))}><Minus size={11} /></button><span>{item.quantity}</span><button type="button" onClick={() => setCart((previous) => previous.map((line) => line.product.id === item.product.id ? { ...line, quantity: Math.min(line.product.stockMode === "unlimited" ? 20 : line.product.stock || 1, line.quantity + 1) } : line))}><Plus size={11} /></button></div></div><strong>{money(item.product.price * item.quantity)}</strong><button aria-label="ลบสินค้า" onClick={() => setCart((previous) => previous.filter((line) => line.product.id !== item.product.id))}><X size={15} /></button></div>)}</div><div className="cart-total-row"><span>ยอดรวมทั้งหมด</span><b>{money(totalCartPrice)}</b></div><p className="cart-note">ระบบจะเช็กสต็อกล่าสุดให้อีกครั้งก่อนชำระเงิน</p><button className="primary-button form-submit" onClick={() => { const first = cart[0]; if (!first) return; setCartOpen(false); openBuyModal(first.product, first.quantity); }}>ดำเนินการสั่งซื้อ <ArrowRight size={15} /></button></>}</section></div>}
 
-    <OrderCheckoutModal product={checkoutProduct} initialQuantity={checkoutQty} walletBalance={walletBalance} isAuthenticated={Boolean(user)} onRequestLogin={() => setLocation("/login")} onRequestTopUp={() => { setCheckoutProduct(null); switchView("wallet"); }} onClose={() => setCheckoutProduct(null)} onOrderCreated={onOrderCreated} onViewOrders={() => switchView("orders")} />
+    {quickViewProduct && <div className="checkout-scrim" onClick={() => setQuickViewProduct(null)}>
+      <motion.div className="quickview-modal" initial={{ opacity: 0, scale: .96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(e) => e.stopPropagation()}>
+        <div className="checkout-header">
+          <div className="checkout-header-title">
+            <span className="checkout-eyebrow">{quickViewProduct.category}</span>
+            <h2>{quickViewProduct.title}</h2>
+          </div>
+          <button className="icon-button" onClick={() => setQuickViewProduct(null)} aria-label="ปิด"><X size={18} /></button>
+        </div>
+        <div className="quickview-body">
+          <div className="quickview-art">
+            <ProductArtwork productId={quickViewProduct.id} tone={quickViewProduct.tone} size="detail" imageUrl={quickViewProduct.imageUrl || undefined} icon={quickViewProduct.icon} />
+          </div>
+          <div className="quickview-info">
+            <div className="quickview-price-row">
+              <strong>{money(quickViewProduct.price)}</strong>
+              {quickViewProduct.oldPrice && quickViewProduct.oldPrice > quickViewProduct.price && <del>{money(quickViewProduct.oldPrice)}</del>}
+              <span className="quickview-stock-pill">{quickViewProduct.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${quickViewProduct.stock ?? 0} ชิ้น`}</span>
+            </div>
+            <p className="quickview-desc">{quickViewProduct.description || "สินค้าดิจิทัลพร้อมส่งมอบจากร้าน"}</p>
+            {quickViewProduct.highlights.length > 0 && (
+              <ul className="quickview-highlights">
+                {quickViewProduct.highlights.map((h) => <li key={h}><BadgeCheck size={14} /><span>{h}</span></li>)}
+              </ul>
+            )}
+            <div className="quickview-actions">
+              <div className="qty-control">
+                <button type="button" disabled={quickViewQty <= 1} onClick={() => setQuickViewQty((q) => Math.max(1, q - 1))} aria-label="ลดจำนวน"><Minus size={14} /></button>
+                <span>{quickViewQty}</span>
+                <button type="button" disabled={quickViewQty >= (quickViewProduct.stockMode === "unlimited" ? 20 : Math.max(1, quickViewProduct.stock ?? 1))} onClick={() => setQuickViewQty((q) => q + 1)} aria-label="เพิ่มจำนวน"><Plus size={14} /></button>
+              </div>
+              <button type="button" className="outline-button" disabled={!isAvailable(quickViewProduct)} onClick={() => { addToCart(quickViewProduct, quickViewQty); setQuickViewProduct(null); }}>
+                <ShoppingCart size={15} /> ใส่ตะกร้า
+              </button>
+              <button type="button" className="primary-button" disabled={!isAvailable(quickViewProduct)} onClick={() => openBuyModal(quickViewProduct, quickViewQty)}>
+                สั่งซื้อเลย <ArrowRight size={15} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </motion.div>
+    </div>}
 
-    {selectedOrder && <div className="checkout-scrim" onClick={() => setSelectedOrder(null)}><motion.div className="order-detail-modal" initial={{ opacity: 0, scale: .95, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(event) => event.stopPropagation()}><div className="checkout-header"><div className="checkout-header-title"><span className="checkout-eyebrow">คำสั่งซื้อจากระบบจริง</span><h2>#{selectedOrder.orderNumber}</h2></div><button className="icon-button" onClick={() => setSelectedOrder(null)} aria-label="ปิด"><X size={18} /></button></div><div className="order-detail-body">{selectedOrder.items.map((item, index) => <div className="order-detail-line" key={`${selectedOrder.id}-${index}`}><span><b>{item.title}</b><small>จำนวน {item.quantity} · {money(item.unitPrice)} / ชิ้น</small></span><strong>{money(item.unitPrice * item.quantity)}</strong></div>)}<div className="order-detail-meta"><div><span>วันที่ทำรายการ</span><b>{dateTime(selectedOrder.createdAt)}</b></div><div><span>ช่องทางชำระเงิน</span><b>{selectedOrder.paymentMethod || "BlueArc Wallet"}</b></div><div><span>สถานะ</span><b>{statusLabel(selectedOrder.status)}</b></div></div>{selectedOrder.fulfillmentNote && <div className="fulfillment-note"><b>หมายเหตุจากผู้ดูแล</b><p>{selectedOrder.fulfillmentNote}</p></div>}<button className="primary-button form-submit" onClick={() => setSelectedOrder(null)}>ปิดหน้าต่าง</button></div></motion.div></div>}
+    {activeMiniGame && <div className="checkout-scrim" onClick={() => { if (!spinBusy) setActiveMiniGame(null); }}>
+      <motion.div className="order-detail-modal minigame-play-modal" initial={{ opacity: 0, scale: .96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(e) => e.stopPropagation()}>
+        <div className="checkout-header">
+          <div className="checkout-header-title">
+            <span className="checkout-eyebrow">{miniGamesConfig.categoryName}</span>
+            <h2>{activeMiniGame.title}</h2>
+          </div>
+          {!spinBusy && <button className="icon-button" onClick={() => setActiveMiniGame(null)} aria-label="ปิด"><X size={18} /></button>}
+        </div>
+        <div className="minigame-play-body">
+          <p className="minigame-play-desc">{activeMiniGame.description || "สุ่มรับของรางวัลพิเศษจากทางร้าน"}</p>
+          {user && <div className="minigame-freespin-pill"><Ticket size={14} /> สิทธิ์สุ่มฟรีของคุณ: <b>{freeSpins} ครั้ง</b></div>}
+          <div className="minigame-prize-board">
+            <b>รายการรางวัลที่มีโอกาสได้รับ</b>
+            <ul className="minigame-prize-grid">
+              {activeMiniGame.prizes.map((p) => (
+                <li key={p.id}>
+                  <div className="minigame-prize-item-left">
+                    {p.imageUrl ? <img src={p.imageUrl} alt={p.label} className="minigame-prize-thumb" /> : <span className="minigame-prize-thumb-ph"><Gift size={14} /></span>}
+                    <span>{p.label}</span>
+                  </div>
+                  <b>{p.chance}%</b>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <button type="button" className="primary-button form-submit" disabled={spinBusy || activeMiniGame.prizes.length === 0} onClick={() => void playMiniGame(activeMiniGame)}>
+            {spinBusy ? "กำลังสุ่มรางวัล…" : freeSpins > 0 ? "ใช้สิทธิ์สุ่มฟรีเลย (1 ครั้ง)" : activeMiniGame.price > 0 ? `สุ่มรางวัล (${money(activeMiniGame.price)})` : "กดสุ่มรางวัลฟรี"} <Gift size={16} />
+          </button>
+        </div>
+      </motion.div>
+    </div>}
 
+    {gameResult && <div className="checkout-scrim" onClick={() => setGameResult(null)}>
+      <motion.div className="order-detail-modal minigame-popup-modal" initial={{ opacity: 0, scale: 0.9, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(e) => e.stopPropagation()}>
+        <div className="checkout-header">
+          <div className="checkout-header-title">
+            <span className="checkout-eyebrow">ผลการสุ่มรางวัล</span>
+            <h2>ยินดีด้วย! คุณได้รับรางวัล</h2>
+          </div>
+          <button className="icon-button" onClick={() => setGameResult(null)} aria-label="ปิด"><X size={18} /></button>
+        </div>
+        <div className="minigame-popup-body">
+          {gameResult.prize.imageUrl ? (
+            <img src={gameResult.prize.imageUrl} alt={gameResult.prize.label} className="minigame-popup-img" />
+          ) : (
+            <div className="minigame-popup-icon"><Sparkles size={34} /></div>
+          )}
+          <h3>{gameResult.prize.label}</h3>
+          {gameResult.prize.rewardNote && <p className="minigame-popup-note">{gameResult.prize.rewardNote}</p>}
+          {gameResult.deliveredItem && (
+            <div className="minigame-delivered-box">
+              <div className="minigame-delivered-head">
+                <b>ข้อมูลรางวัลที่ได้รับ</b>
+                <button type="button" onClick={() => void copyText(gameResult.deliveredItem!)}><Copy size={13} /> คัดลอก</button>
+              </div>
+              <pre>{gameResult.deliveredItem}</pre>
+            </div>
+          )}
+          <button type="button" className="primary-button form-submit" onClick={() => setGameResult(null)}>ตกลง</button>
+        </div>
+      </motion.div>
+    </div>}
+
+    {infoModal && <div className="checkout-scrim" onClick={() => setInfoModal(null)}>
+      <motion.div className="order-detail-modal" initial={{ opacity: 0, scale: .96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(e) => e.stopPropagation()}>
+        <div className="checkout-header">
+          <div className="checkout-header-title">
+            <span className="checkout-eyebrow">{theme.brandName.toUpperCase()} DIGITAL STORE</span>
+            <h2>{infoModal === "terms" ? "ข้อกำหนดการใช้งาน" : infoModal === "privacy" ? "นโยบายความเป็นส่วนตัว" : "ติดต่อผู้ดูแลร้าน"}</h2>
+          </div>
+          <button className="icon-button" onClick={() => setInfoModal(null)} aria-label="ปิด"><X size={18} /></button>
+        </div>
+        <div className="info-modal-body">
+          {infoModal === "terms" && (
+            <div className="info-copy-list">
+              <p>1. กรุณาตรวจสอบรายละเอียดสินค้าและข้อมูลบัญชีปลายทางให้ถูกต้องก่อนกดยืนยันสั่งซื้อ</p>
+              <p>2. ยอดเงินในกระเป๋าเงินใช้สำหรับสั่งซื้อสินค้าภายในร้านเท่านั้น ไม่สามารถแลกคืนเป็นเงินสดได้</p>
+              <p>3. หากพบปัญหาการรับสินค้าหรือสถานะออเดอร์ล่าช้า สามารถติดต่อแอดมินพร้อมแจ้งเลขออเดอร์ได้ทันที</p>
+            </div>
+          )}
+          {infoModal === "privacy" && (
+            <div className="info-copy-list">
+              <p>1. ร้านค้าเก็บเฉพาะอีเมล ชื่อที่แสดง และประวัติคำสั่งซื้อที่จำเป็นต่อการส่งมอบสินค้าและดูแลหลังการขาย</p>
+              <p>2. ข้อมูลรหัสผ่านและเซสชันของคุณถูกเข้ารหัสอย่างปลอดภัย ไม่มีการเปิดเผยให้บุคคลภายนอก</p>
+              <p>3. ลิงก์ซองของขวัญ TrueMoney จะถูกตรวจสอบเพียงครั้งเดียวและไม่ถูกนำไปเปิดเผยต่อผู้อื่น</p>
+            </div>
+          )}
+          {infoModal === "contact" && (
+            <div className="contact-channel-list">
+              {storeContact.line && <div className="contact-row"><MessageCircle size={16} /><div><b>LINE</b><span>{storeContact.line}</span></div></div>}
+              {storeContact.discord && <div className="contact-row"><Headphones size={16} /><div><b>Discord</b><span>{storeContact.discord}</span></div></div>}
+              {storeContact.facebook && <div className="contact-row"><Sparkles size={16} /><div><b>Facebook</b><span>{storeContact.facebook}</span></div></div>}
+              {storeContact.email && <div className="contact-row"><Mail size={16} /><div><b>อีเมล</b><span>{storeContact.email}</span></div></div>}
+              {!storeContact.line && !storeContact.discord && !storeContact.facebook && !storeContact.email && (
+                <p className="info-empty-contact">ยังไม่ได้ตั้งค่าช่องทางติดต่อในหน้าหลังบ้าน</p>
+              )}
+              {storeContact.note && <div className="fulfillment-note"><b>เวลาทำการ / หมายเหตุ</b><p>{storeContact.note}</p></div>}
+            </div>
+          )}
+          <button className="primary-button form-submit" onClick={() => setInfoModal(null)}>เข้าใจแล้ว</button>
+        </div>
+      </motion.div>
+    </div>}
+
+    <OrderCheckoutModal product={checkoutProduct} initialQuantity={checkoutQty} walletBalance={walletBalance} isAuthenticated={Boolean(user)} personalDiscount={personalDiscount} onRequestLogin={() => setLocation("/login")} onRequestTopUp={() => { setCheckoutProduct(null); switchView("wallet"); }} onClose={() => setCheckoutProduct(null)} onOrderCreated={onOrderCreated} onViewOrders={() => switchView("orders")} />
+
+    {selectedOrder && <div className="checkout-scrim" onClick={() => setSelectedOrder(null)}><motion.div className="order-detail-modal" initial={{ opacity: 0, scale: .95, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} onClick={(event) => event.stopPropagation()}><div className="checkout-header"><div className="checkout-header-title"><span className="checkout-eyebrow">รายละเอียดคำสั่งซื้อ</span><h2>#{selectedOrder.orderNumber}</h2></div><button className="icon-button" onClick={() => setSelectedOrder(null)} aria-label="ปิด"><X size={18} /></button></div><div className="order-detail-body">{selectedOrder.items.map((item, index) => <div className="order-detail-line" key={`${selectedOrder.id}-${index}`}><span><b>{item.title}</b><small>จำนวน {item.quantity} · {money(item.unitPrice)} / ชิ้น</small></span><strong>{money(item.unitPrice * item.quantity)}</strong></div>)}<div className="order-detail-meta"><div><span>วันที่สั่งซื้อ</span><b>{dateTime(selectedOrder.createdAt)}</b></div><div><span>ชำระผ่าน</span><b>{selectedOrder.paymentMethod || "BlueArc Wallet"}</b></div><div><span>สถานะ</span><b>{statusLabel(selectedOrder.status)}</b></div></div>{selectedOrder.fulfillmentNote && <div className="fulfillment-note"><b>สินค้า / ข้อความที่ได้รับ</b><pre className="fulfillment-code-box">{selectedOrder.fulfillmentNote}</pre></div>}<button className="primary-button form-submit" onClick={() => setSelectedOrder(null)}>ปิดหน้าต่าง</button></div></motion.div></div>}
   </div>;
 }

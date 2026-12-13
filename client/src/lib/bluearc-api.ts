@@ -93,7 +93,7 @@ export interface WalletView {
 export interface StoreCatalog {
   categories: BlueArcCategory[];
   products: BlueArcProduct[];
-  media: Record<string, string>;
+  media: Record<string, unknown>;
 }
 
 export interface AdminSummary {
@@ -109,7 +109,12 @@ export interface AdminSummary {
 
 export interface AdminSettings {
   truewalletPhone: string | null;
-  media: Record<string, string>;
+  media: Record<string, unknown>;
+}
+
+export interface PersonalDiscount {
+  percent: number;
+  note?: string;
 }
 
 export interface AdminMember {
@@ -118,6 +123,9 @@ export interface AdminMember {
   displayName: string | null;
   balance: number;
   createdAt: string;
+  discountPercent?: number;
+  discountEnabled?: boolean;
+  discountNote?: string;
 }
 
 export interface AdminTopup {
@@ -138,6 +146,59 @@ export interface AdminAuditEntry {
   entityId: string | null;
   details: Record<string, unknown>;
   createdAt: string;
+}
+
+
+export type PromoCodeType = "wallet_credit" | "discount_percent" | "discount_fixed" | "free_spin";
+
+export interface PromoCodeRecord {
+  id: string;
+  code: string;
+  type: PromoCodeType;
+  value: number;
+  maxUses: number;
+  usedCount: number;
+  perUserLimit: number;
+  expiresAt: string | null;
+  enabled: boolean;
+  note: string;
+  createdAt: string;
+}
+
+export interface CodeRedemptionRecord {
+  id: string;
+  code: string;
+  userId: string;
+  email: string;
+  type: PromoCodeType;
+  value: number;
+  createdAt: string;
+}
+
+export interface NotificationConfig {
+  discordWebhookUrl: string;
+  notifyOrder: boolean;
+  notifyTopup: boolean;
+  notifyCode: boolean;
+  notifyMiniGame: boolean;
+  notifyLowStock: boolean;
+}
+
+export interface AdminNotificationItem {
+  id: string;
+  category: "order" | "topup" | "code" | "minigame" | "stock" | "system";
+  title: string;
+  detail: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface MiniGamePlayResult {
+  prize: { id: string; label: string; chance: number; rewardNote?: string; imageUrl?: string };
+  deliveredItem: string | null;
+  usedFreeSpin: boolean;
+  remainingFreeSpins: number;
+  newBalance: number | null;
 }
 
 let csrfToken: string | null = null;
@@ -196,7 +257,10 @@ export const bluearcApi = {
   getCatalog: () => request<StoreCatalog>("/catalog"),
   getWallet: () => request<WalletView>("/wallet"),
   getOrders: () => request<BlueArcOrder[]>("/orders"),
-  checkout: (input: { productId: string; quantity: number; requestKey: string; targetAccount?: string; targetServer?: string }) => request<{ order: BlueArcOrder }>("/orders/checkout", { method: "POST", body: JSON.stringify(input) }),
+  checkout: (input: { productId: string; quantity: number; requestKey: string; targetAccount?: string; targetServer?: string; promoCode?: string }) => request<{ order: BlueArcOrder; discountCashback?: number }>("/orders/checkout", { method: "POST", body: JSON.stringify(input) }),
+  redeemCode: (code: string) => request<{ type: PromoCodeType; value: number; code: string; newBalance?: number | null; freeSpins?: number | null; message: string }>("/codes/redeem", { method: "POST", body: JSON.stringify({ code }) }),
+  getMiniGameStatus: () => request<{ freeSpins: number }>("/minigames/status"),
+  playMiniGame: (gameId: string) => request<MiniGamePlayResult>("/minigames/play", { method: "POST", body: JSON.stringify({ gameId }) }),
   topUpTrueMoney: (giftLink: string, requestKey: string) => request<{ status: "success" | "processing" | "unknown"; amount?: number; balance?: number; reused?: boolean; message?: string }>("/wallet/truewallet", { method: "POST", body: JSON.stringify({ giftLink, requestKey }) }),
   admin: {
     summary: () => request<AdminSummary>("/admin/summary"),
@@ -215,5 +279,14 @@ export const bluearcApi = {
     topups: () => request<AdminTopup[]>("/admin/topups"),
     reconcileTopup: (id: string, resolution: "success" | "error", amount: number | null, note: string) => request<{ status: string; amount?: number; id?: string }>(`/admin/topups/${encodeURIComponent(id)}/reconcile`, { method: "PATCH", body: JSON.stringify({ resolution, amount, note }) }),
     audit: () => request<AdminAuditEntry[]>("/admin/audit"),
+    stock: () => request<{ pools: Record<string, string[]> }>("/admin/stock"),
+    saveStock: (targetKey: string, lines: string[]) => request<{ pools: Record<string, string[]> }>("/admin/stock", { method: "PUT", body: JSON.stringify({ targetKey, lines }) }),
+    codes: () => request<{ codes: PromoCodeRecord[]; redemptions: CodeRedemptionRecord[] }>("/admin/codes"),
+    saveCode: (payload: Partial<PromoCodeRecord>) => request<{ codes: PromoCodeRecord[] }>("/admin/codes", { method: "POST", body: JSON.stringify(payload) }),
+    deleteCode: (id: string) => request<{ codes: PromoCodeRecord[] }>(`/admin/codes/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
+    notifications: () => request<{ config: NotificationConfig; notifications: AdminNotificationItem[] }>("/admin/notifications"),
+    saveNotifications: (config: NotificationConfig) => request<{ config: NotificationConfig }>("/admin/notifications", { method: "PUT", body: JSON.stringify(config) }),
+    testNotification: (discordWebhookUrl: string) => request<{ ok: boolean }>("/admin/notifications/test", { method: "POST", body: JSON.stringify({ discordWebhookUrl }) }),
+    markNotificationsRead: (clear = false) => request<{ notifications: AdminNotificationItem[] }>("/admin/notifications/read", { method: "POST", body: JSON.stringify({ clear }) }),
   },
 };

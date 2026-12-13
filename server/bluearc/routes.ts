@@ -17,6 +17,7 @@ import {
   setAuthSession,
   signIn,
   signOut,
+  adminUpdateSupabaseUser,
   signUp,
   type SupabaseUser,
 } from "./supabase.js";
@@ -31,6 +32,25 @@ import {
   validateMediaDimensions,
 } from "./validation.js";
 import { submitTrueMoneyGift } from "./truemoney.js";
+import {
+  creditWalletSafe,
+  debitWalletSafe,
+  getAdminSettingsRaw,
+  getCodeRedemptions,
+  getCodes,
+  getFreeSpinsMap,
+  getNotificationConfig,
+  getNotifications,
+  getStockPools,
+  getUserDiscounts,
+  notifyEvent,
+  sanitizePublicMedia,
+  saveAdminSettingsRaw,
+  sendDiscordWebhook,
+  type PromoCodeRecord,
+  type PromoCodeType,
+  type UserDiscountRecord,
+} from "./store-features.js";
 
 const API = "/api/bluearc";
 const MEDIA_BUCKET = "bluearc-media";
@@ -239,9 +259,16 @@ export function registerBlueArcRoutes(app: Express) {
   app.get(`${API}/auth/me`, route(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const user = await currentUser(req, res);
-    if (!user) return void res.json({ user: null, isAdmin: false });
+    if (!user) return void res.json({ user: null, isAdmin: false, personalDiscount: null });
     await bootstrapUser(user);
-    res.json({ user: userView(user), isAdmin: Boolean(process.env.BLUEARC_ADMIN_EMAIL && user.email.toLowerCase() === process.env.BLUEARC_ADMIN_EMAIL.trim().toLowerCase()) });
+    const settings = await getAdminSettingsRaw().catch(() => ({ truewalletPhone: null, media: {} }));
+    const vip = getUserDiscounts(settings.media)[user.id];
+    const personalDiscount = vip && vip.enabled && vip.percent > 0 ? { percent: vip.percent, note: vip.note || "" } : null;
+    res.json({
+      user: userView(user),
+      isAdmin: Boolean(process.env.BLUEARC_ADMIN_EMAIL && user.email.toLowerCase() === process.env.BLUEARC_ADMIN_EMAIL.trim().toLowerCase()),
+      personalDiscount,
+    });
   }));
 
   app.post(`${API}/auth/logout`, route(async (req, res) => {
@@ -252,8 +279,13 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.get(`${API}/catalog`, route(async (_req, res) => {
-    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
-    res.json(await rpc("bluearc_public_catalog"));
+    res.setHeader("Cache-Control", "public, max-age=15, s-maxage=60, stale-while-revalidate=300");
+    const data = await rpc<{ categories?: unknown[]; products?: unknown[]; media?: unknown }>("bluearc_public_catalog");
+    res.json({
+      categories: data?.categories ?? [],
+      products: data?.products ?? [],
+      media: sanitizePublicMedia(data?.media),
+    });
   }));
 
   app.get(`${API}/wallet`, route(async (req, res) => {
@@ -275,19 +307,115 @@ export function registerBlueArcRoutes(app: Express) {
     const productId = body.productId;
     const requestKey = body.requestKey;
     const quantity = Number(body.quantity);
+    const promoCodeInput = text(body.promoCode, 60).toUpperCase();
     if (!isUuid(productId) || !isUuid(requestKey) || !Number.isInteger(quantity)) throw new BlueArcHttpError(400, "ข้อมูลคำสั่งซื้อไม่ถูกต้อง");
+
+    let matchedCode: PromoCodeRecord | null = null;
+    if (promoCodeInput) {
+      const settings = await getAdminSettingsRaw();
+      const codes = getCodes(settings.media);
+      const redemptions = getCodeRedemptions(settings.media);
+      const found = codes.find((c) => c.code.toUpperCase() === promoCodeInput);
+      if (!found || !found.enabled) throw new BlueArcHttpError(400, "โค้ดส่วนลดไม่ถูกต้องหรือถูกปิดใช้งานแล้ว");
+      if (found.type !== "discount_percent" && found.type !== "discount_fixed") {
+        throw new BlueArcHttpError(400, "โค้ดนี้ไม่สามารถใช้เป็นส่วนลดในหน้าชำระเงินได้");
+      }
+      if (found.expiresAt && new Date(found.expiresAt).getTime() < Date.now()) {
+        throw new BlueArcHttpError(400, "โค้ดส่วนลดนี้หมดอายุแล้ว");
+      }
+      if (found.maxUses > 0 && found.usedCount >= found.maxUses) {
+        throw new BlueArcHttpError(400, "โค้ดส่วนลดนี้ถูกใช้ครบสิทธิ์แล้ว");
+      }
+      const userCount = redemptions.filter((r) => r.code.toUpperCase() === promoCodeInput && r.userId === user.id).length;
+      if (found.perUserLimit > 0 && userCount >= found.perUserLimit) {
+        throw new BlueArcHttpError(409, "บัญชีนี้ใช้โค้ดส่วนลดนี้ครบสิทธิ์แล้ว");
+      }
+      matchedCode = found;
+    }
+
     const metadata = {
       targetAccount: text(body.targetAccount, 100),
       targetServer: text(body.targetServer, 100),
+      ...(matchedCode ? { promoCode: matchedCode.code } : {}),
     };
-    const order = await rpc("bluearc_checkout", {
+    let order = await rpc<{ id: string; orderNumber: string; status: string; total: number; paymentMethod?: string; fulfillmentNote?: string; createdAt: string; items: { productId?: string; title: string; quantity: number; unitPrice: number }[] }>("bluearc_checkout", {
       p_user_id: user.id,
       p_product_id: productId,
       p_quantity: quantity,
       p_request_key: requestKey,
       p_item_metadata: metadata,
     });
-    res.status(201).json({ order });
+
+    let discountCashback = 0;
+    const settings = await getAdminSettingsRaw();
+    let workingMedia = { ...settings.media };
+
+    if (matchedCode) {
+      const rawDiscount = matchedCode.type === "discount_percent"
+        ? (order.total * matchedCode.value) / 100
+        : matchedCode.value;
+      discountCashback = Math.min(order.total, Math.max(0, Math.round(rawDiscount * 100) / 100));
+      if (discountCashback > 0) {
+        await creditWalletSafe(user.id, discountCashback, `คืนเงินส่วนลดจากโค้ด ${matchedCode.code}`, "promo_discount", order.id).catch(() => { discountCashback = 0; });
+      }
+      const codes = getCodes(workingMedia).map((c) => c.id === matchedCode!.id ? { ...c, usedCount: c.usedCount + 1 } : c);
+      const redemptions = [
+        { id: randomUUID(), code: matchedCode.code, userId: user.id, email: user.email, type: matchedCode.type, value: discountCashback, createdAt: new Date().toISOString() },
+        ...getCodeRedemptions(workingMedia),
+      ].slice(0, 300);
+      workingMedia = { ...workingMedia, __codes: codes, __codeRedemptions: redemptions };
+    }
+
+    let vipDiscount = 0;
+    const vipRec = getUserDiscounts(workingMedia)[user.id];
+    if (vipRec && vipRec.enabled && vipRec.percent > 0) {
+      const remainingPayable = Math.max(0, order.total - discountCashback);
+      vipDiscount = Math.min(remainingPayable, Math.round(((order.total * vipRec.percent) / 100) * 100) / 100);
+      if (vipDiscount > 0) {
+        await creditWalletSafe(
+          user.id,
+          vipDiscount,
+          `คืนเงินส่วนลดพิเศษส่วนตัว ${vipRec.percent}%`,
+          "vip_discount",
+          order.id,
+        ).catch(() => { vipDiscount = 0; });
+      }
+    }
+    const totalCashback = Math.round((discountCashback + vipDiscount) * 100) / 100;
+
+    const pools = getStockPools(workingMedia);
+    const productPool = pools[productId] || [];
+    let deliveredLines: string[] = [];
+    if (productPool.length >= quantity) {
+      deliveredLines = productPool.slice(0, quantity);
+      const remaining = productPool.slice(quantity);
+      workingMedia = { ...workingMedia, __stockPools: { ...pools, [productId]: remaining } };
+      const note = deliveredLines.join("\n");
+      await rpc("bluearc_admin_update_order", {
+        p_id: order.id,
+        p_status: "completed",
+        p_note: note,
+        p_actor: user.id,
+      }).catch(() => undefined);
+      order = { ...order, status: "completed", fulfillmentNote: note };
+      if (remaining.length <= 3) {
+        workingMedia = await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
+          category: "stock",
+          title: "สต็อกสินค้าเหลือน้อย",
+          detail: `สินค้า ${order.items?.[0]?.title || productId} เหลือในคลัง ${remaining.length} ชิ้น`,
+          color: 0xf59e0b,
+        });
+      }
+    }
+
+    await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
+      category: "order",
+      title: deliveredLines.length > 0 ? "คำสั่งซื้อใหม่ (ส่งมอบอัตโนมัติ)" : "คำสั่งซื้อใหม่ (รอแอดมินส่งมอบ)",
+      detail: `เลขออเดอร์ ${order.orderNumber} · ลูกค้า ${user.email} · ยอด ฿${order.total.toFixed(2)}${discountCashback > 0 ? ` (ส่วนลดคืน ฿${discountCashback.toFixed(2)})` : ""}`,
+      color: deliveredLines.length > 0 ? 0x16a34a : 0x168ce0,
+    });
+
+    res.status(201).json({ order, discountCashback: totalCashback, vipDiscount });
   }));
 
   app.post(`${API}/wallet/truewallet`, route(async (req, res) => {
@@ -376,6 +504,15 @@ export function registerBlueArcRoutes(app: Express) {
       }
     }
     if (finished) {
+      const latestSettings = await getAdminSettingsRaw().catch(() => null);
+      if (latestSettings) {
+        void notifyEvent(latestSettings.truewalletPhone, latestSettings.media, user.id, {
+          category: "topup",
+          title: "เติมเงิน TrueMoney สำเร็จ",
+          detail: `ลูกค้า ${user.email} เติมเงิน ฿${Number(finished.amount).toFixed(2)}`,
+          color: 0x16a34a,
+        });
+      }
       res.json({ status: "success", amount: finished.amount, balance: finished.balance });
     } else {
       res.status(202).json({ status: "processing", amount, message: "ผู้ให้บริการยืนยันยอดแล้ว ระบบกำลังบันทึก Wallet และจะไม่ส่งคำขอซ้ำ" });
@@ -424,8 +561,13 @@ export function registerBlueArcRoutes(app: Express) {
     requireCsrf(req);
     const user = await adminUser(req, res);
     const body = bodyObject(req.body);
-    const media = body.media && typeof body.media === "object" && !Array.isArray(body.media) ? body.media : {};
-    res.json(await rpc("bluearc_admin_save_settings", { p_phone: text(body.truewalletPhone, 24), p_media: media, p_actor: user.id }));
+    const incomingMedia = body.media && typeof body.media === "object" && !Array.isArray(body.media) ? body.media : {};
+    const current = await getAdminSettingsRaw();
+    const mergedMedia: Record<string, unknown> = { ...current.media, ...incomingMedia };
+    for (const privKey of ["__stockPools", "__codes", "__codeRedemptions", "__freeSpins", "__notifications", "__notificationConfig", "__userDiscounts"]) {
+      if (current.media[privKey] !== undefined) mergedMedia[privKey] = current.media[privKey];
+    }
+    res.json(await saveAdminSettingsRaw(text(body.truewalletPhone, 24), mergedMedia, user.id));
   }));
   app.post(`${API}/admin/assets`, route(handleMediaUpload));
   app.get(`${API}/admin/orders`, route(async (req, res) => {
@@ -446,7 +588,140 @@ export function registerBlueArcRoutes(app: Express) {
   }));
   app.get(`${API}/admin/members`, route(async (req, res) => {
     await adminUser(req, res);
-    res.json(await rpc("bluearc_admin_members"));
+    const [members, settings] = await Promise.all([
+      rpc<Array<{ userId: string; email: string; displayName: string | null; balance: number; createdAt: string }>>("bluearc_admin_members"),
+      getAdminSettingsRaw(),
+    ]);
+    const discounts = getUserDiscounts(settings.media);
+    res.json((members || []).map((m) => {
+      const disc = discounts[m.userId];
+      return {
+        ...m,
+        discountPercent: disc?.percent ?? 0,
+        discountEnabled: disc ? disc.enabled : false,
+        discountNote: disc?.note ?? "",
+      };
+    }));
+  }));
+
+  app.patch(`${API}/admin/members/:id`, route(async (req, res) => {
+    requireCsrf(req);
+    const actor = await adminUser(req, res);
+    const targetId = req.params.id;
+    if (!isUuid(targetId)) throw new BlueArcHttpError(400, "รหัสผู้ใช้ไม่ถูกต้อง");
+    const body = bodyObject(req.body);
+
+    const members = await rpc<Array<{ userId: string; email: string; displayName: string | null; balance: number; createdAt: string }>>("bluearc_admin_members");
+    const target = (members || []).find((m) => m.userId === targetId);
+    if (!target) throw new BlueArcHttpError(404, "ไม่พบข้อมูลผู้ใช้");
+
+    const nextDisplayName = body.displayName !== undefined ? text(body.displayName, 80) : (target.displayName || "");
+    const nextEmail = body.email !== undefined ? text(body.email, 254).toLowerCase() : target.email;
+    const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+
+    if (newPassword && newPassword.length < 6) {
+      throw new BlueArcHttpError(400, "รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+    }
+    if (nextEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      throw new BlueArcHttpError(400, "รูปแบบอีเมลไม่ถูกต้อง");
+    }
+
+    const authAttrs: { email?: string; password?: string; user_metadata?: Record<string, unknown> } = {};
+    if (nextEmail && nextEmail !== target.email) authAttrs.email = nextEmail;
+    if (newPassword) authAttrs.password = newPassword;
+    if (body.displayName !== undefined) authAttrs.user_metadata = { full_name: nextDisplayName, name: nextDisplayName };
+
+    if (Object.keys(authAttrs).length > 0) {
+      await adminUpdateSupabaseUser(targetId, authAttrs);
+    }
+    if (body.displayName !== undefined || (nextEmail && nextEmail !== target.email)) {
+      await rpc("bluearc_user_bootstrap", {
+        p_user_id: targetId,
+        p_email: nextEmail || target.email,
+        p_display_name: nextDisplayName || null,
+      });
+    }
+
+    const balanceMode = text(body.balanceMode, 12);
+    const balanceAmount = Number(body.balanceAmount ?? 0);
+    const balanceNote = text(body.balanceNote, 120) || "ปรับยอดโดยผู้ดูแลร้าน";
+    if (balanceMode && balanceMode !== "none" && Number.isFinite(balanceAmount) && balanceAmount >= 0) {
+      const currentBal = Number(target.balance || 0);
+      if (balanceMode === "add" && balanceAmount > 0) {
+        await creditWalletSafe(targetId, balanceAmount, balanceNote, "admin_adjust", randomUUID());
+      } else if (balanceMode === "deduct" && balanceAmount > 0) {
+        await debitWalletSafe(targetId, balanceAmount, balanceNote, "admin_adjust", randomUUID());
+      } else if (balanceMode === "set") {
+        const diff = Math.round((balanceAmount - currentBal) * 100) / 100;
+        if (diff > 0) {
+          await creditWalletSafe(targetId, diff, balanceNote, "admin_adjust", randomUUID());
+        } else if (diff < 0) {
+          await debitWalletSafe(targetId, Math.abs(diff), balanceNote, "admin_adjust", randomUUID());
+        }
+      }
+    }
+
+    const settings = await getAdminSettingsRaw();
+    let nextMedia = { ...settings.media };
+    if (body.discountPercent !== undefined || body.discountEnabled !== undefined || body.discountNote !== undefined) {
+      const discounts = getUserDiscounts(settings.media);
+      const percent = Math.max(0, Math.min(90, Number(body.discountPercent ?? discounts[targetId]?.percent ?? 0) || 0));
+      const enabled = body.discountEnabled !== undefined ? Boolean(body.discountEnabled) : percent > 0;
+      const note = body.discountNote !== undefined ? text(body.discountNote, 120) : (discounts[targetId]?.note || "");
+      const updated: Record<string, UserDiscountRecord> = {
+        ...discounts,
+        [targetId]: { percent, enabled: enabled && percent > 0, note, updatedAt: new Date().toISOString() },
+      };
+      nextMedia = { ...nextMedia, __userDiscounts: updated };
+      await saveAdminSettingsRaw(settings.truewalletPhone, nextMedia, actor.id);
+    }
+
+    const refreshedMembers = await rpc<Array<{ userId: string; email: string; displayName: string | null; balance: number; createdAt: string }>>("bluearc_admin_members");
+    const refreshedDiscounts = getUserDiscounts(nextMedia);
+    res.json({
+      members: (refreshedMembers || []).map((m) => {
+        const disc = refreshedDiscounts[m.userId];
+        return {
+          ...m,
+          discountPercent: disc?.percent ?? 0,
+          discountEnabled: disc ? disc.enabled : false,
+          discountNote: disc?.note ?? "",
+        };
+      }),
+    });
+  }));
+
+  app.post(`${API}/admin/members/bulk-discount`, route(async (req, res) => {
+    requireCsrf(req);
+    const actor = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const userIds = Array.isArray(body.userIds) ? body.userIds.filter((id): id is string => isUuid(id)) : [];
+    if (userIds.length === 0) throw new BlueArcHttpError(400, "กรุณาเลือกผู้ใช้อย่างน้อย 1 คน");
+    const percent = Math.max(0, Math.min(90, Number(body.percent ?? 0) || 0));
+    const enabled = body.enabled !== false && percent > 0;
+    const note = text(body.note, 120);
+
+    const settings = await getAdminSettingsRaw();
+    const discounts = { ...getUserDiscounts(settings.media) };
+    const now = new Date().toISOString();
+    for (const uid of userIds) {
+      discounts[uid] = { percent, enabled, note, updatedAt: now };
+    }
+    const nextMedia = { ...settings.media, __userDiscounts: discounts };
+    await saveAdminSettingsRaw(settings.truewalletPhone, nextMedia, actor.id);
+
+    const members = await rpc<Array<{ userId: string; email: string; displayName: string | null; balance: number; createdAt: string }>>("bluearc_admin_members");
+    res.json({
+      members: (members || []).map((m) => {
+        const disc = discounts[m.userId];
+        return {
+          ...m,
+          discountPercent: disc?.percent ?? 0,
+          discountEnabled: disc ? disc.enabled : false,
+          discountNote: disc?.note ?? "",
+        };
+      }),
+    });
   }));
   app.get(`${API}/admin/topups`, route(async (req, res) => {
     await adminUser(req, res);
@@ -477,4 +752,301 @@ export function registerBlueArcRoutes(app: Express) {
     await adminUser(req, res);
     res.json(await rpc("bluearc_admin_audit"));
   }));
+
+  app.get(`${API}/minigames/status`, route(async (req, res) => {
+    const user = await signedInBlueArcUser(req, res);
+    res.setHeader("Cache-Control", "no-store");
+    const settings = await getAdminSettingsRaw();
+    const freeSpins = getFreeSpinsMap(settings.media)[user.id] ?? 0;
+    res.json({ freeSpins });
+  }));
+
+  app.post(`${API}/minigames/play`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const body = bodyObject(req.body);
+    const gameId = text(body.gameId, 100);
+    if (!gameId) throw new BlueArcHttpError(400, "ไม่พบข้อมูลมินิเกม");
+
+    const settings = await getAdminSettingsRaw();
+    const mgRaw = settings.media.__miniGames as { enabled?: boolean; games?: Array<{ id: string; title: string; price: number; enabled: boolean; prizes: Array<{ id: string; label: string; chance: number; rewardNote?: string; imageUrl?: string }> }> } | undefined;
+    if (!mgRaw?.enabled) throw new BlueArcHttpError(409, "มินิเกมปิดให้บริการชั่วคราว");
+    const game = (mgRaw.games || []).find((g) => g.id === gameId && g.enabled);
+    if (!game) throw new BlueArcHttpError(404, "ไม่พบมินิเกมที่เลือก");
+    if (!Array.isArray(game.prizes) || game.prizes.length === 0) throw new BlueArcHttpError(409, "เกมนี้ยังไม่มีรายการรางวัล");
+
+    const freeSpinsMap = getFreeSpinsMap(settings.media);
+    const currentSpins = freeSpinsMap[user.id] ?? 0;
+    let usedFreeSpin = false;
+    let newBalance: number | null = null;
+    let workingMedia = { ...settings.media };
+
+    if (currentSpins > 0) {
+      usedFreeSpin = true;
+      const nextSpins = currentSpins - 1;
+      if (nextSpins > 0) freeSpinsMap[user.id] = nextSpins;
+      else delete freeSpinsMap[user.id];
+      workingMedia = { ...workingMedia, __freeSpins: freeSpinsMap };
+    } else if (Number(game.price) > 0) {
+      const debited = await debitWalletSafe(user.id, Number(game.price), `เล่นมินิเกม: ${game.title}`, "minigame", game.id);
+      newBalance = debited?.balance ?? null;
+    }
+
+    const validPrizes = game.prizes.filter((p) => Number(p.chance) > 0);
+    const poolPrizes = validPrizes.length > 0 ? validPrizes : game.prizes;
+    const totalWeight = poolPrizes.reduce((sum, p) => sum + Math.max(0, Number(p.chance) || 0), 0);
+    let roll = Math.random() * (totalWeight > 0 ? totalWeight : poolPrizes.length);
+    let won = poolPrizes[poolPrizes.length - 1];
+    for (const p of poolPrizes) {
+      roll -= totalWeight > 0 ? Math.max(0, Number(p.chance) || 0) : 1;
+      if (roll <= 0) { won = p; break; }
+    }
+
+    const pools = getStockPools(workingMedia);
+    const prizePoolKey = `prize:${won.id}`;
+    const prizePool = pools[prizePoolKey] || [];
+    let deliveredItem: string | null = null;
+    if (prizePool.length > 0) {
+      deliveredItem = prizePool[0];
+      workingMedia = {
+        ...workingMedia,
+        __stockPools: { ...pools, [prizePoolKey]: prizePool.slice(1) },
+      };
+    }
+
+    await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
+      category: "minigame",
+      title: "ลูกค้าเล่นมินิเกม",
+      detail: `${user.email} เล่น ${game.title} ได้รางวัล "${won.label}"${deliveredItem ? ` (ส่งมอบจากสต็อก: ${deliveredItem})` : ""}`,
+      color: 0x8b5cf6,
+    });
+
+    res.json({
+      prize: won,
+      deliveredItem,
+      usedFreeSpin,
+      remainingFreeSpins: freeSpinsMap[user.id] ?? 0,
+      newBalance,
+    });
+  }));
+
+  app.post(`${API}/codes/redeem`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const body = bodyObject(req.body);
+    const codeInput = text(body.code, 60).toUpperCase();
+    if (!codeInput) throw new BlueArcHttpError(400, "กรุณากรอกโค้ดที่ต้องการใช้งาน");
+
+    const settings = await getAdminSettingsRaw();
+    const codes = getCodes(settings.media);
+    const redemptions = getCodeRedemptions(settings.media);
+    const found = codes.find((c) => c.code.toUpperCase() === codeInput);
+    if (!found || !found.enabled) throw new BlueArcHttpError(404, "ไม่พบโค้ดนี้หรือโค้ดถูกปิดใช้งานแล้ว");
+    if (found.expiresAt && new Date(found.expiresAt).getTime() < Date.now()) {
+      throw new BlueArcHttpError(400, "โค้ดนี้หมดอายุแล้ว");
+    }
+    if (found.maxUses > 0 && found.usedCount >= found.maxUses) {
+      throw new BlueArcHttpError(409, "โค้ดนี้มีผู้ใช้งานครบจำนวนสิทธิ์แล้ว");
+    }
+    const userCount = redemptions.filter((r) => r.code.toUpperCase() === codeInput && r.userId === user.id).length;
+    if (found.perUserLimit > 0 && userCount >= found.perUserLimit) {
+      throw new BlueArcHttpError(409, "บัญชีนี้ใช้โค้ดนี้ครบสิทธิ์แล้ว (จำกัด 1 โค้ดต่อบัญชี)");
+    }
+
+    if (found.type === "discount_percent" || found.type === "discount_fixed") {
+      return void res.json({
+        type: found.type,
+        value: found.value,
+        code: found.code,
+        message: found.type === "discount_percent"
+          ? `โค้ดส่วนลด ${found.value}% พร้อมใช้งาน! นำไปกรอกตอนสั่งซื้อสินค้าได้เลย`
+          : `โค้ดส่วนลด ${found.value} บาท พร้อมใช้งาน! นำไปกรอกตอนสั่งซื้อสินค้าได้เลย`,
+      });
+    }
+
+    let workingMedia = { ...settings.media };
+    let newBalance: number | null = null;
+    let freeSpins: number | null = null;
+
+    if (found.type === "wallet_credit") {
+      const credited = await creditWalletSafe(user.id, found.value, `แลกโค้ดรับเงิน ${found.code}`, "promo_code", found.code);
+      newBalance = credited?.balance ?? null;
+    } else if (found.type === "free_spin") {
+      const map = getFreeSpinsMap(workingMedia);
+      const nextSpins = (map[user.id] ?? 0) + Math.max(1, Math.floor(found.value));
+      map[user.id] = nextSpins;
+      freeSpins = nextSpins;
+      workingMedia = { ...workingMedia, __freeSpins: map };
+    }
+
+    const nextCodes = codes.map((c) => c.id === found.id ? { ...c, usedCount: c.usedCount + 1 } : c);
+    const nextRedemptions = [
+      { id: randomUUID(), code: found.code, userId: user.id, email: user.email, type: found.type, value: found.value, createdAt: new Date().toISOString() },
+      ...redemptions,
+    ].slice(0, 300);
+    workingMedia = { ...workingMedia, __codes: nextCodes, __codeRedemptions: nextRedemptions };
+
+    await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
+      category: "code",
+      title: "มีการแลกโค้ดสำเร็จ",
+      detail: `${user.email} ใช้โค้ด ${found.code} (${found.type}: ${found.value})`,
+      color: 0x06b6d4,
+    });
+
+    res.json({
+      type: found.type,
+      value: found.value,
+      code: found.code,
+      newBalance,
+      freeSpins,
+      message: found.type === "wallet_credit"
+        ? `แลกโค้ดสำเร็จ! ได้รับเงินเข้ากระเป๋า ฿${found.value.toFixed(2)}`
+        : `แลกโค้ดสำเร็จ! ได้รับสิทธิ์สุ่มมินิเกมฟรี ${Math.floor(found.value)} ครั้ง`,
+    });
+  }));
+
+  app.get(`${API}/admin/stock`, route(async (req, res) => {
+    await adminUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    res.json({ pools: getStockPools(settings.media) });
+  }));
+
+  app.put(`${API}/admin/stock`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const targetKey = text(body.targetKey, 120);
+    if (!targetKey) throw new BlueArcHttpError(400, "กรุณาเลือกสินค้าหรือรางวัลที่ต้องการจัดการสต็อก");
+    const lines = Array.isArray(body.lines)
+      ? body.lines.map((line) => (typeof line === "string" ? line.trim() : "")).filter(Boolean).slice(0, 5000)
+      : [];
+    const settings = await getAdminSettingsRaw();
+    const pools = getStockPools(settings.media);
+    const nextPools = { ...pools, [targetKey]: lines };
+    if (lines.length === 0) delete nextPools[targetKey];
+    const nextMedia = { ...settings.media, __stockPools: nextPools };
+    await saveAdminSettingsRaw(settings.truewalletPhone, nextMedia, user.id);
+    res.json({ pools: nextPools });
+  }));
+
+  app.get(`${API}/admin/codes`, route(async (req, res) => {
+    await adminUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    res.json({
+      codes: getCodes(settings.media),
+      redemptions: getCodeRedemptions(settings.media),
+    });
+  }));
+
+  app.post(`${API}/admin/codes`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const codeStr = text(body.code, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+    const type = text(body.type, 30) as PromoCodeType;
+    const value = Number(body.value);
+    const maxUses = Math.max(0, Math.floor(Number(body.maxUses) || 0));
+    const perUserLimit = Math.max(0, Math.floor(Number(body.perUserLimit) ?? 1));
+    const expiresAt = body.expiresAt ? text(body.expiresAt, 50) : null;
+    const enabled = body.enabled !== false;
+    const note = text(body.note, 160);
+
+    if (!codeStr || codeStr.length < 3) throw new BlueArcHttpError(400, "กรุณากรอกรหัสโค้ดอย่างน้อย 3 ตัวอักษร (A-Z, 0-9)");
+    if (!["wallet_credit", "discount_percent", "discount_fixed", "free_spin"].includes(type)) {
+      throw new BlueArcHttpError(400, "ประเภทโค้ดไม่ถูกต้อง");
+    }
+    if (!Number.isFinite(value) || value <= 0) throw new BlueArcHttpError(400, "กรุณากรอกมูลค่าหรือจำนวนสิทธิ์มากกว่า 0");
+    if (type === "discount_percent" && value > 100) throw new BlueArcHttpError(400, "ส่วนลดเปอร์เซ็นต์ต้องไม่เกิน 100%");
+
+    const settings = await getAdminSettingsRaw();
+    const codes = getCodes(settings.media);
+    const existingId = text(body.id, 80);
+    const duplicate = codes.find((c) => c.code.toUpperCase() === codeStr && c.id !== existingId);
+    if (duplicate) throw new BlueArcHttpError(409, "มีโค้ดชื่อนี้อยู่ในระบบแล้ว");
+
+    let nextCodes: PromoCodeRecord[];
+    if (existingId && codes.some((c) => c.id === existingId)) {
+      nextCodes = codes.map((c) => c.id === existingId ? { ...c, code: codeStr, type, value, maxUses, perUserLimit, expiresAt, enabled, note } : c);
+    } else {
+      const created: PromoCodeRecord = {
+        id: randomUUID(),
+        code: codeStr,
+        type,
+        value,
+        maxUses,
+        usedCount: 0,
+        perUserLimit,
+        expiresAt,
+        enabled,
+        note,
+        createdAt: new Date().toISOString(),
+      };
+      nextCodes = [created, ...codes];
+    }
+
+    const nextMedia = { ...settings.media, __codes: nextCodes };
+    await saveAdminSettingsRaw(settings.truewalletPhone, nextMedia, user.id);
+    res.status(201).json({ codes: nextCodes });
+  }));
+
+  app.delete(`${API}/admin/codes/:id`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const id = text(req.params.id, 80);
+    const settings = await getAdminSettingsRaw();
+    const nextCodes = getCodes(settings.media).filter((c) => c.id !== id);
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __codes: nextCodes }, user.id);
+    res.json({ codes: nextCodes });
+  }));
+
+  app.get(`${API}/admin/notifications`, route(async (req, res) => {
+    await adminUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    res.json({
+      config: getNotificationConfig(settings.media),
+      notifications: getNotifications(settings.media),
+    });
+  }));
+
+  app.put(`${API}/admin/notifications`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const config = {
+      discordWebhookUrl: text(body.discordWebhookUrl, 400),
+      notifyOrder: body.notifyOrder !== false,
+      notifyTopup: body.notifyTopup !== false,
+      notifyCode: body.notifyCode !== false,
+      notifyMiniGame: body.notifyMiniGame !== false,
+      notifyLowStock: body.notifyLowStock !== false,
+    };
+    const settings = await getAdminSettingsRaw();
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __notificationConfig: config }, user.id);
+    res.json({ config });
+  }));
+
+  app.post(`${API}/admin/notifications/test`, route(async (req, res) => {
+    requireCsrf(req);
+    await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const settings = await getAdminSettingsRaw();
+    const url = text(body.discordWebhookUrl, 400) || getNotificationConfig(settings.media).discordWebhookUrl;
+    if (!url) throw new BlueArcHttpError(400, "กรุณากรอกลิงก์ Discord Webhook ก่อนทดสอบ");
+    const ok = await sendDiscordWebhook(url, "ทดสอบการแจ้งเตือน BlueArc", "เชื่อมต่อ Discord Webhook สำเร็จ พร้อมรับแจ้งเตือนออเดอร์และเติมเงินแล้ว", 0x16a34a);
+    if (!ok) throw new BlueArcHttpError(400, "ส่งข้อความไปยัง Discord Webhook ไม่สำเร็จ กรุณาตรวจสอบลิงก์");
+    res.json({ ok: true });
+  }));
+
+  app.post(`${API}/admin/notifications/read`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const settings = await getAdminSettingsRaw();
+    const nextList = body.clear === true
+      ? []
+      : getNotifications(settings.media).map((n) => ({ ...n, read: true }));
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __notifications: nextList }, user.id);
+    res.json({ notifications: nextList });
+  }));
+
 }

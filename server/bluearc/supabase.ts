@@ -292,3 +292,25 @@ export function requireAdmin(user: SupabaseUser | null): SupabaseUser {
 export function extractAccessToken(req: Request) {
   return accessToken(req);
 }
+
+export async function adminUpdateSupabaseUser(
+  userId: string,
+  attrs: { email?: string; password?: string; user_metadata?: Record<string, unknown> }
+) {
+  const key = serviceKey();
+  const response = await fetch(`${getSupabaseUrl()}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+    method: "PUT",
+    headers: {
+      ...supabaseAuthHeaders(key),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(attrs),
+    signal: AbortSignal.timeout(12000),
+  });
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) {
+    const msg = String(payload.msg || payload.message || payload.error_description || "ไม่สามารถอัปเดตบัญชีผู้ใช้ได้");
+    throw new BlueArcHttpError(response.status >= 400 && response.status < 500 ? response.status : 500, msg);
+  }
+  return payload;
+}
