@@ -189,29 +189,29 @@ export function StockManagerPanel({
         ) : (
           <div className="ba-stock-editor">
             <div className="ba-stock-controls">
-              <label className="ba-stock-select-label">
+              <div className="ba-stock-select-label">
                 <span>เลือกสินค้าหรือรางวัลมินิเกม</span>
-                <select value={targetKey} onChange={(e) => handleSelectTarget(e.target.value)}>
-                  {products.length > 0 && (
-                    <optgroup label="สินค้าในร้าน">
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.title} (ในคลัง {(pools[p.id] || []).length} ชิ้น)
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {prizeTargets.length > 0 && (
-                    <optgroup label="รางวัลมินิเกม">
-                      {prizeTargets.map((pt) => (
-                        <option key={pt.key} value={pt.key}>
-                          {pt.label} (ในคลัง {(pools[pt.key] || []).length} ชิ้น)
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              </label>
+                <CustomSelect
+                  title="เลือกสินค้าหรือรางวัลที่ต้องการเติมสต็อก"
+                  searchable
+                  value={targetKey}
+                  onChange={(val) => handleSelectTarget(val)}
+                  options={[
+                    ...products.map((p) => ({
+                      value: p.id,
+                      label: p.title,
+                      group: "สินค้าในร้าน",
+                      badge: `${(pools[p.id] || []).length} ชิ้น`,
+                    })),
+                    ...prizeTargets.map((pt) => ({
+                      value: pt.key,
+                      label: pt.label.replace(/^\[รางวัลมินิเกม\]\s*/, ""),
+                      group: "รางวัลมินิเกม",
+                      badge: `${(pools[pt.key] || []).length} ชิ้น`,
+                    })),
+                  ]}
+                />
+              </div>
 
               <label className="image-upload-button ba-import-btn">
                 <Upload size={15} />
@@ -998,13 +998,18 @@ export function ThemeStudioPanel({
             <input value={theme.brandName} onChange={(e) => setTheme({ ...theme, brandName: e.target.value })} maxLength={40} />
           </label>
 
-          <label>
+          <div className="ba-field-stack">
             <span>โหมดพื้นหลังหน้าร้าน</span>
-            <select value={theme.surfaceMode} onChange={(e) => setTheme({ ...theme, surfaceMode: e.target.value as "light" | "dark" })}>
-              <option value="light">โหมดสว่าง (Light Store)</option>
-              <option value="dark">โหมดมืด (Dark Gaming Store)</option>
-            </select>
-          </label>
+            <CustomSelect
+              title="เลือกโหมดพื้นหลังหน้าร้าน"
+              value={theme.surfaceMode}
+              onChange={(val) => setTheme({ ...theme, surfaceMode: val as "light" | "dark" })}
+              options={[
+                { value: "light", label: "โหมดสว่าง (Light Store)", hint: "พื้นหลังสว่าง สบายตา" },
+                { value: "dark", label: "โหมดมืด (Dark Gaming Store)", hint: "โทนมืดสไตล์เกมมิ่ง" },
+              ]}
+            />
+          </div>
 
           <label>
             <span>สีหลัก (Primary Color)</span>
@@ -1336,14 +1341,17 @@ export function UsersAndDiscountsPanel({
         <div className="ba-bulk-discount-bar">
           <label>
             <span>ลดทั้งร้าน (%)</span>
-            <input
-              type="number"
-              min={1}
-              max={90}
-              step="1"
-              value={bulkPercent}
-              onChange={(e) => setBulkPercent(e.target.value)}
-            />
+            <div className="ba-suffix-input">
+              <input
+                type="number"
+                min={1}
+                max={90}
+                step="1"
+                value={bulkPercent}
+                onChange={(e) => setBulkPercent(e.target.value)}
+              />
+              <span>%</span>
+            </div>
           </label>
           <label className="ba-bulk-note">
             <span>หมายเหตุสิทธิ์พิเศษ</span>
@@ -1390,55 +1398,33 @@ export function UsersAndDiscountsPanel({
         {filtered.length === 0 ? (
           <p className="ba-help-copy">ไม่พบรายชื่อผู้ใช้ที่ตรงกับคำค้นหา</p>
         ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table ba-data-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 38 }} />
-                  <th>ชื่อ / อีเมล</th>
-                  <th>ยอดเงินคงเหลือ</th>
-                  <th>ส่วนลดพิเศษทั้งร้าน</th>
-                  <th>วันที่สมัคร</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((m) => {
-                  const hasVip = Boolean(m.discountEnabled && (m.discountPercent ?? 0) > 0);
-                  return (
-                    <tr key={m.userId}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(m.userId)}
-                          onChange={() => toggleSelect(m.userId)}
-                        />
-                      </td>
-                      <td>
-                        <div className="ba-user-cell">
-                          <b>{m.displayName || "ยังไม่ตั้งชื่อ"}</b>
-                          <small>{m.email}</small>
-                        </div>
-                      </td>
-                      <td><b>{money(m.balance)}</b></td>
-                      <td>
-                        {hasVip ? (
-                          <span className="ba-state-chip success">ลดทั้งร้าน {m.discountPercent}%</span>
-                        ) : (
-                          <span className="ba-state-chip neutral">ไม่มีส่วนลด</span>
-                        )}
-                      </td>
-                      <td>{dateTime(m.createdAt)}</td>
-                      <td>
-                        <button type="button" className="admin-date-btn" onClick={() => openEditModal(m)}>
-                          <KeyRound size={13} /> จัดการผู้ใช้
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="ba-user-cards-list">
+            {filtered.map((m) => {
+              const hasVip = Boolean(m.discountEnabled && (m.discountPercent ?? 0) > 0);
+              const isSelected = selectedIds.includes(m.userId);
+              return (
+                <div key={m.userId} className={isSelected ? "ba-user-card-row is-selected" : "ba-user-card-row"}>
+                  <label className="ba-user-check-col">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelect(m.userId)}
+                    />
+                  </label>
+                  <div className="ba-user-cell">
+                    <b>{m.displayName || "ยังไม่ตั้งชื่อ"}</b>
+                    <small>{m.email}</small>
+                    <div className="ba-user-badges">
+                      <span className="ba-user-bal-pill">{money(m.balance)}</span>
+                      {hasVip && <span className="ba-state-chip success">ลดทั้งร้าน {m.discountPercent}%</span>}
+                    </div>
+                  </div>
+                  <button type="button" className="admin-date-btn ba-user-manage-btn" onClick={() => openEditModal(m)}>
+                    <KeyRound size={13} /> จัดการ
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

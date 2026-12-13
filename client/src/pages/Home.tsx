@@ -103,6 +103,7 @@ export default function Home() {
   const [infoModal, setInfoModal] = useState<"terms" | "privacy" | "contact" | null>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<AdminMiniGame | null>(null);
   const [spinBusy, setSpinBusy] = useState(false);
+  const [rollingIndex, setRollingIndex] = useState<number | null>(null);
   const [gameResult, setGameResult] = useState<MiniGamePlayResult | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -418,13 +419,30 @@ export default function Home() {
     sound.playClick();
     setSpinBusy(true);
     setGameResult(null);
+    const totalPrizes = Math.max(1, game.prizes.length);
+    let step = 0;
+    const ticker = window.setInterval(() => {
+      step += 1;
+      setRollingIndex(step % totalPrizes);
+      if (step % 2 === 0) sound.playClick();
+    }, 95);
     try {
-      const result = await bluearcApi.playMiniGame(game.id);
+      const [result] = await Promise.all([
+        bluearcApi.playMiniGame(game.id),
+        new Promise((resolve) => window.setTimeout(resolve, 1500)),
+      ]);
+      window.clearInterval(ticker);
+      const wonIdx = game.prizes.findIndex((p) => p.id === result.prize.id);
+      setRollingIndex(wonIdx >= 0 ? wonIdx : null);
+      await new Promise((resolve) => window.setTimeout(resolve, 320));
+      setRollingIndex(null);
       setGameResult(result);
       setFreeSpins(result.remainingFreeSpins);
       refreshAccount();
       sound.playSuccess();
     } catch (error) {
+      window.clearInterval(ticker);
+      setRollingIndex(null);
       notify(error instanceof Error ? error.message : "ไม่สามารถสุ่มรางวัลได้");
     } finally {
       setSpinBusy(false);
@@ -546,22 +564,56 @@ export default function Home() {
             </span>
           </div>
         )}
-        <section className="hero-panel" style={theme.heroBannerUrl ? { backgroundImage: `linear-gradient(120deg, rgba(6,16,32,0.88), rgba(11,34,64,0.72)), url(${theme.heroBannerUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
-          <div className="hero-copy">
-            <span className="hero-kicker"><span className="kicker-line" /> {theme.heroEyebrow}</span>
-            <h1>{heroTitleLines[0]}<br /><span>{heroTitleLines.slice(1).join(" ") || "สั่งซื้ออย่างมั่นใจ"}</span></h1>
-            <p>{theme.heroSubtitle}</p>
-            <div className="hero-actions"><button className="primary-button" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>เลือกดูสินค้า <ArrowRight size={17} /></button><button className="hero-secondary" onClick={() => switchView("wallet")}>เติมเงิน / ใส่โค้ด <Gift size={16} /></button></div>
-            <div className="hero-trust"><span><ShieldCheck size={15} /> จ่ายผ่านกระเป๋าเงิน</span><span><PackageCheck size={15} /> ส่งอัตโนมัติ & เช็กสถานะได้</span><span><Headphones size={15} /> แอดมินคอยดูแล</span></div>
+        <section
+          className={theme.heroBannerUrl ? "hero-panel hero-modern has-banner" : "hero-panel hero-modern"}
+          style={theme.heroBannerUrl ? { backgroundImage: `linear-gradient(120deg, rgba(6,16,32,0.84), rgba(11,34,64,0.68)), url(${theme.heroBannerUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+        >
+          <div className="hero-mesh-orb orb-1" aria-hidden="true" />
+          <div className="hero-mesh-orb orb-2" aria-hidden="true" />
+          <div className="hero-modern-inner">
+            <div className="hero-modern-copy">
+              <span className="hero-pill-badge"><Sparkles size={13} /> {theme.brandName} · เปิดบริการ 24 ชม.</span>
+              <h1>{heroTitleLines[0]} <span>{heroTitleLines.slice(1).join(" ") || "ช้อปง่าย ส่งไวทันใจ"}</span></h1>
+              <p>{theme.heroSubtitle}</p>
+              <div className="hero-actions">
+                <button className="primary-button" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>
+                  ดูสินค้าทั้งหมด <ArrowRight size={16} />
+                </button>
+                <button className="hero-secondary" onClick={() => switchView("wallet")}>
+                  เติมเงิน / ใส่โค้ด <Gift size={15} />
+                </button>
+              </div>
+            </div>
+            {featuredProduct && (
+              <motion.button type="button" className="hero-spot-card" whileHover={{ y: -3, scale: 1.01 }} whileTap={{ scale: 0.98 }} onClick={() => openQuickView(featuredProduct)}>
+                <span className="floating-card-icon"><Flame size={18} /></span>
+                <span className="hero-spot-copy">
+                  <small>สินค้าแนะนำตอนนี้</small>
+                  <b>{featuredProduct.title}</b>
+                  <em>{money(featuredProduct.price)} · {featuredProduct.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${featuredProduct.stock ?? 0} ชิ้น`}</em>
+                </span>
+                <ArrowRight size={16} />
+              </motion.button>
+            )}
           </div>
-          <div className="hero-art"><div className="hero-art-glow" />{featuredProduct ? <motion.button type="button" className="hero-floating-card" whileHover={{ y: -4, scale: 1.02 }} whileTap={{ scale: .98 }} onClick={() => openQuickView(featuredProduct)}><span className="floating-card-icon"><Flame size={19} /></span><span><b>{featuredProduct.title}</b><small>{money(featuredProduct.price)} · {featuredProduct.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${featuredProduct.stock ?? 0} ชิ้น`}</small></span><span className="floating-arrow"><ArrowRight size={16} /></span></motion.button> : <div className="hero-floating-card hero-empty-card"><span className="floating-card-icon"><ShoppingBag size={19} /></span><span><b>เตรียมพบกับสินค้าใหม่</b><small>ร้านค้ากำลังอัปเดตสต็อกสินค้า</small></span></div>}</div>
-          <div className="hero-index"><span>{theme.brandName.toUpperCase()}</span><span className="hero-index-line" /><span>STORE</span></div>
         </section>
 
-        <section className="quick-services" aria-label="บริการร้าน">
-          <button onClick={() => switchView("wallet")} className="service-card"><span className="service-icon service-purple"><Gift size={20} /></span><span><b>เติมเงิน & แลกโค้ด</b><small>TrueMoney Gift หรือกรอกโค้ดรับสิทธิ์</small></span><ArrowRight size={16} className="service-arrow" /></button>
-          <button onClick={() => switchView("orders")} className="service-card"><span className="service-icon service-green"><PackageCheck size={20} /></span><span><b>เช็กออเดอร์ของฉัน</b><small>รับโค้ดสินค้าและติดตามสถานะ</small></span><ArrowRight size={16} className="service-arrow" /></button>
-          <button onClick={() => setInfoModal("contact")} className="service-card"><span className="service-icon service-cyan"><Headphones size={20} /></span><span><b>ติดต่อแอดมิน</b><small>สอบถามหรือแจ้งปัญหาได้ทันที</small></span><ArrowRight size={16} className="service-arrow" /></button>
+        <section className="quick-services-compact" aria-label="บริการร้าน">
+          <button onClick={() => switchView("wallet")} className="service-tile">
+            <span className="service-icon service-purple"><Gift size={18} /></span>
+            <b>เติมเงิน & โค้ด</b>
+            <small>TrueMoney / ใส่โค้ด</small>
+          </button>
+          <button onClick={() => switchView("orders")} className="service-tile">
+            <span className="service-icon service-green"><PackageCheck size={18} /></span>
+            <b>เช็กออเดอร์</b>
+            <small>ดูรหัสและสถานะ</small>
+          </button>
+          <button onClick={() => setInfoModal("contact")} className="service-tile">
+            <span className="service-icon service-cyan"><Headphones size={18} /></span>
+            <b>ทักแอดมิน</b>
+            <small>สอบถามได้ตลอด</small>
+          </button>
         </section>
 
         <section className="section-block product-section" id="catalog">
@@ -727,16 +779,31 @@ export default function Home() {
         <div className="minigame-play-body">
           <p className="minigame-play-desc">{activeMiniGame.description || "สุ่มรับของรางวัลพิเศษจากทางร้าน"}</p>
           {user && <div className="minigame-freespin-pill"><Ticket size={14} /> สิทธิ์สุ่มฟรีของคุณ: <b>{freeSpins} ครั้ง</b></div>}
+          {spinBusy && rollingIndex !== null && activeMiniGame.prizes[rollingIndex] && (
+            <div className="minigame-reel-stage" role="status">
+              <div className="minigame-reel-glow" />
+              <span className="minigame-reel-kicker">กำลังสุ่มรางวัลให้คุณ…</span>
+              <div className="minigame-reel-card">
+                {activeMiniGame.prizes[rollingIndex].imageUrl ? (
+                  <img src={activeMiniGame.prizes[rollingIndex].imageUrl} alt="" className="minigame-reel-img" />
+                ) : (
+                  <span className="minigame-reel-icon"><Gift size={28} /></span>
+                )}
+                <strong>{activeMiniGame.prizes[rollingIndex].label}</strong>
+              </div>
+            </div>
+          )}
+
           <div className="minigame-prize-board">
-            <b>รายการรางวัลที่มีโอกาสได้รับ</b>
+            <b>ของรางวัลในกล่องนี้ ({activeMiniGame.prizes.length} รายการ)</b>
             <ul className="minigame-prize-grid">
-              {activeMiniGame.prizes.map((p) => (
-                <li key={p.id}>
+              {activeMiniGame.prizes.map((p, idx) => (
+                <li key={p.id} className={rollingIndex === idx ? "is-rolling-hit" : ""}>
                   <div className="minigame-prize-item-left">
                     {p.imageUrl ? <img src={p.imageUrl} alt={p.label} className="minigame-prize-thumb" /> : <span className="minigame-prize-thumb-ph"><Gift size={14} /></span>}
                     <span>{p.label}</span>
                   </div>
-                  <b>{p.chance}%</b>
+                  <span className="minigame-prize-tag"><Sparkles size={12} /> ลุ้นรับ</span>
                 </li>
               ))}
             </ul>
