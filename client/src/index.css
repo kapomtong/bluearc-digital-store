@@ -5505,3 +5505,120 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: flex-start;
   gap: 8px;
 }
+
+/* === EXTRA MICRO-ANIMATIONS, FIRE AURA & SHIMMER POLISH === */
+.reco-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+
+.store-dark .reco-live-pill {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+.reco-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6);
+  animation: baLivePulse 1.8s ease-out infinite;
+}
+
+@keyframes baLivePulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+.primary-button,
+.buy-now-button {
+  position: relative;
+  overflow: hidden;
+}
+
+.primary-button::after,
+.buy-now-button::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(120deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: skewX(-20deg);
+  transition: left 0.55s ease;
+  pointer-events: none;
+}
+
+.primary-button:hover::after,
+.buy-now-button:hover::after {
+  left: 140%;
+}
+
+.product-card {
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.product-card:hover {
+  box-shadow: 0 18px 36px rgba(11, 92, 168, 0.14), 0 0 0 1px rgba(14, 165, 233, 0.26);
+}
+
+.product-card:has(.product-discount-fire):hover {
+  box-shadow: 0 18px 36px rgba(255, 102, 0, 0.16), 0 0 0 1px rgba(255, 123, 0, 0.35);
+}
+
+.reco-stat-card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.reco-stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(14, 165, 233, 0.12);
+}
+
+.reco-quick-tile {
+  position: relative;
+}
+
+.reco-quick-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%);
+  transform: translateX(-110%);
+  transition: transform 0.6s ease;
+  pointer-events: none;
+}
+
+.reco-quick-tile:hover::after {
+  transform: translateX(110%);
+}
+
+.product-badge {
+  animation: baBadgeFloat 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes baBadgeFloat {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(-2px); }
+}
+
+.recent-dot {
+  animation: baRecentPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes baRecentPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.7; }
+}
