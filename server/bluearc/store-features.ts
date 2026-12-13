@@ -58,6 +58,19 @@ export interface UserDiscountRecord {
   updatedAt: string;
 }
 
+export interface EmailVerifyPerkConfig {
+  enabled: boolean;
+  rewardType: "wallet_credit" | "free_spin" | "discount_percent";
+  value: number;
+  note: string;
+}
+
+export interface EmailOtpRecord {
+  code: string;
+  email: string;
+  expiresAt: string;
+}
+
 const PRIVATE_MEDIA_KEYS = new Set([
   "__stockPools",
   "__codes",
@@ -66,6 +79,9 @@ const PRIVATE_MEDIA_KEYS = new Set([
   "__notifications",
   "__notificationConfig",
   "__userDiscounts",
+  "__emailVerifyPerk",
+  "__emailOtps",
+  "__verifiedEmails",
 ]);
 
 export async function getAdminSettingsRaw(): Promise<{ truewalletPhone: string | null; media: JsonRecord }> {
@@ -303,4 +319,52 @@ export async function debitWalletSafe(userId: string, amount: number, descriptio
     }
     throw error;
   }
+}
+
+export function getEmailVerifyPerk(media: JsonRecord): EmailVerifyPerkConfig {
+  const raw = media.__emailVerifyPerk;
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonRecord : {};
+  const rewardType = obj.rewardType === "free_spin" || obj.rewardType === "discount_percent" ? obj.rewardType : "wallet_credit";
+  const valueNum = Number(obj.value);
+  return {
+    enabled: obj.enabled === true,
+    rewardType,
+    value: Number.isFinite(valueNum) && valueNum > 0 ? Math.round(valueNum * 100) / 100 : 10,
+    note: typeof obj.note === "string" ? obj.note : "",
+  };
+}
+
+export function formatEmailVerifyPerkSummary(perk: EmailVerifyPerkConfig): string {
+  if (!perk.enabled || perk.value <= 0) return "";
+  if (perk.rewardType === "wallet_credit") return `รับเครดิตเข้ากระเป๋าฟรี ${perk.value} บาท`;
+  if (perk.rewardType === "free_spin") return `รับสิทธิ์สุ่มมินิเกมฟรี ${Math.floor(perk.value)} ครั้ง`;
+  return `รับส่วนลดทั้งร้านถาวร ${Math.min(90, perk.value)}%`;
+}
+
+export function getEmailOtps(media: JsonRecord): Record<string, EmailOtpRecord> {
+  const raw = media.__emailOtps;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const map: Record<string, EmailOtpRecord> = {};
+  for (const [uid, val] of Object.entries(raw as JsonRecord)) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    const obj = val as JsonRecord;
+    if (typeof obj.code === "string" && typeof obj.email === "string" && typeof obj.expiresAt === "string") {
+      map[uid] = { code: obj.code, email: obj.email, expiresAt: obj.expiresAt };
+    }
+  }
+  return map;
+}
+
+export function getVerifiedEmails(media: JsonRecord): Record<string, { email: string; verifiedAt: string }> {
+  const raw = media.__verifiedEmails;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const map: Record<string, { email: string; verifiedAt: string }> = {};
+  for (const [uid, val] of Object.entries(raw as JsonRecord)) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    const obj = val as JsonRecord;
+    if (typeof obj.email === "string" && typeof obj.verifiedAt === "string") {
+      map[uid] = { email: obj.email, verifiedAt: obj.verifiedAt };
+    }
+  }
+  return map;
 }

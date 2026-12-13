@@ -15,6 +15,7 @@ import {
   parseMiniGamesConfig,
   parseStoreContact,
   parseStoreMenus,
+  defaultQuickTiles,
   parseStoreTheme,
   readCachedCatalog,
   writeCachedCatalog,
@@ -81,6 +82,9 @@ export default function Home() {
   const [user, setUser] = useState<BlueArcUser | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [personalDiscount, setPersonalDiscount] = useState<PersonalDiscount | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [emailVerifyPerk, setEmailVerifyPerk] = useState<EmailVerifyPerk | null>(null);
+  const [storePulse, setStorePulse] = useState<StorePulse>({ memberCount: 0, soldCount: 0, recentPurchases: [] });
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [orders, setOrders] = useState<BlueArcOrder[]>([]);
   const [freeSpins, setFreeSpins] = useState(0);
@@ -106,7 +110,13 @@ export default function Home() {
   const [activeMiniGame, setActiveMiniGame] = useState<AdminMiniGame | null>(null);
   const [spinBusy, setSpinBusy] = useState(false);
   const [rollingIndex, setRollingIndex] = useState<number | null>(null);
+  const [conveyorCards, setConveyorCards] = useState<AdminMiniGame["prizes"]>([]);
+  const [conveyorOffset, setConveyorOffset] = useState(0);
+  const [conveyorAnimate, setConveyorAnimate] = useState(false);
   const [gameResult, setGameResult] = useState<MiniGamePlayResult | null>(null);
+  const [popupSlideIdx, setPopupSlideIdx] = useState(0);
+  const [recentIdx, setRecentIdx] = useState(0);
+  const [recentClosed, setRecentClosed] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const notify = (message: string) => setNotice(message);
@@ -116,14 +126,18 @@ export default function Home() {
     if (!cachedInitial) setCatalogLoading(true);
     Promise.all([
       bluearcApi.getCatalog(),
-      bluearcApi.getMe().catch(() => ({ user: null, isAdmin: false, personalDiscount: null })),
-    ]).then(([nextCatalog, account]) => {
+      bluearcApi.getMe().catch(() => ({ user: null, isAdmin: false, personalDiscount: null, emailVerified: false, emailVerifyPerk: null })),
+      bluearcApi.getStorePulse().catch(() => ({ memberCount: 0, soldCount: 0, recentPurchases: [] })),
+    ]).then(([nextCatalog, account, pulse]) => {
       if (!alive) return;
       setCatalog(nextCatalog);
       writeCachedCatalog(nextCatalog);
       setUser(account.user);
       setIsAdmin(account.isAdmin);
       setPersonalDiscount(account.personalDiscount ?? null);
+      setEmailVerified(Boolean(account.emailVerified));
+      setEmailVerifyPerk(account.emailVerifyPerk ?? null);
+      setStorePulse(pulse);
       setCatalogError("");
     }).catch((error: unknown) => {
       if (!alive) return;
@@ -217,12 +231,33 @@ export default function Home() {
 
   const resolvedDark = surfacePref === "dark" || (surfacePref === "system" && theme.surfaceMode === "dark");
 
+  const allPopupSlides = useMemo(() => {
+    const arr = [theme.popupBannerUrl, ...(theme.popupSlides || [])].filter((u): u is string => Boolean(u && u.trim()));
+    return Array.from(new Set(arr));
+  }, [theme.popupBannerUrl, theme.popupSlides]);
+
   useEffect(() => {
-    if (theme.popupBannerUrl && !window.sessionStorage.getItem("bluearc_popup_seen")) {
+    if (allPopupSlides.length === 0) return;
+    try {
+      const muteUntil = Number(window.localStorage.getItem("bluearc_popup_mute_until") || "0");
+      if (muteUntil > Date.now()) return;
+    } catch {
+      undefined;
+    }
+    if (!window.sessionStorage.getItem("bluearc_popup_seen")) {
+      setPopupSlideIdx(0);
       setPromoPopupOpen(true);
       window.sessionStorage.setItem("bluearc_popup_seen", "1");
     }
-  }, [theme.popupBannerUrl]);
+  }, [allPopupSlides.length]);
+
+  useEffect(() => {
+    if (storePulse.recentPurchases.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setRecentIdx((prev) => (prev + 1) % storePulse.recentPurchases.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [storePulse.recentPurchases.length]);
 
   const themeVars = useMemo(() => ({
     "--primary": theme.primaryColor,
@@ -411,8 +446,22 @@ export default function Home() {
     }
   };
 
+  const openMiniGameModal = (game: AdminMiniGame) => {
+    setActiveMiniGame(game);
+    setGameResult(null);
+    setConveyorAnimate(false);
+    setConveyorOffset(0);
+    const base = game.prizes;
+    if (base.length > 0) {
+      const strip = Array.from({ length: 32 }, (_, i) => base[i % base.length]);
+      setConveyorCards(strip);
+    } else {
+      setConveyorCards([]);
+    }
+  };
+
   const playMiniGame = async (game: AdminMiniGame) => {
-    if (spinBusy) return;
+    if (spinBusy || game.prizes.length === 0) return;
     if (!user) {
       setActiveMiniGame(null);
       setLocation("/login");
@@ -421,30 +470,30 @@ export default function Home() {
     sound.playClick();
     setSpinBusy(true);
     setGameResult(null);
-    const totalPrizes = Math.max(1, game.prizes.length);
-    let step = 0;
-    const ticker = window.setInterval(() => {
-      step += 1;
-      setRollingIndex(step % totalPrizes);
-      if (step % 2 === 0) sound.playClick();
-    }, 95);
+    setConveyorAnimate(false);
+    setConveyorOffset(0);
+
     try {
-      const [result] = await Promise.all([
-        bluearcApi.playMiniGame(game.id),
-        new Promise((resolve) => window.setTimeout(resolve, 1500)),
-      ]);
-      window.clearInterval(ticker);
-      const wonIdx = game.prizes.findIndex((p) => p.id === result.prize.id);
-      setRollingIndex(wonIdx >= 0 ? wonIdx : null);
-      await new Promise((resolve) => window.setTimeout(resolve, 320));
-      setRollingIndex(null);
+      const result = await bluearcApi.playMiniGame(game.id);
+      const winSlot = 24;
+      const strip = Array.from({ length: 32 }, (_, i) => {
+        if (i === winSlot) return result.prize;
+        return game.prizes[(i * 7 + 3) % game.prizes.length];
+      });
+      setConveyorCards(strip);
+
+      await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve(undefined))));
+      setConveyorAnimate(true);
+      const cardStep = 138;
+      const jitter = Math.floor(Math.random() * 24) - 12;
+      setConveyorOffset(-(winSlot * cardStep - 138 + jitter));
+
+      await new Promise((resolve) => window.setTimeout(resolve, 3550));
       setGameResult(result);
       setFreeSpins(result.remainingFreeSpins);
       refreshAccount();
       sound.playSuccess();
     } catch (error) {
-      window.clearInterval(ticker);
-      setRollingIndex(null);
       notify(error instanceof Error ? error.message : "ไม่สามารถสุ่มรางวัลได้");
     } finally {
       setSpinBusy(false);
@@ -524,12 +573,24 @@ export default function Home() {
             walletBalance={walletBalance}
             freeSpins={freeSpins}
             personalDiscount={personalDiscount}
+            emailVerified={emailVerified}
+            emailVerifyPerk={emailVerifyPerk}
+            onEmailVerified={() => {
+              setEmailVerified(true);
+              void bluearcApi.getMe().then((acc) => {
+                setPersonalDiscount(acc.personalDiscount ?? null);
+                setEmailVerified(Boolean(acc.emailVerified));
+              }).catch(() => undefined);
+              refreshAccount();
+            }}
             onUserUpdated={(nextUser) => setUser(nextUser)}
             onAccountSwitched={() => {
               void bluearcApi.getMe().then((acc) => {
                 setUser(acc.user);
                 setIsAdmin(acc.isAdmin);
                 setPersonalDiscount(acc.personalDiscount ?? null);
+                setEmailVerified(Boolean(acc.emailVerified));
+                setEmailVerifyPerk(acc.emailVerifyPerk ?? null);
                 refreshAccount();
               }).catch(() => undefined);
             }}
@@ -548,7 +609,36 @@ export default function Home() {
         )}
         
       </div>
-    </div></header>
+    </div>
+    {(theme.marqueeText || theme.toplineText) && (
+      <div className="marquee-trapezoid-wrap">
+        <div className="marquee-trapezoid-bar">
+          <span className="marquee-badge"><Megaphone size={13} /></span>
+          <div className="marquee-track">
+            <div className="marquee-scroll">
+              <span>{theme.marqueeText || theme.toplineText}</span>
+              <span className="marquee-dot">•</span>
+              <span>{theme.brandName}</span>
+              <span className="marquee-dot">•</span>
+              <span>{theme.marqueeText || theme.toplineText}</span>
+              <span className="marquee-dot">•</span>
+              <span>{theme.brandName}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
+    </header>
+
+    {theme.particleMode && theme.particleMode !== "none" && (
+      <div className={`particle-layer mode-${theme.particleMode}`} aria-hidden="true">
+        {Array.from({ length: 14 }, (_, idx) => (
+          <span key={idx} className={`particle-dot p-${idx + 1}`}>
+            {theme.particleMode === "gaming" ? (idx % 3 === 0 ? "✦" : idx % 3 === 1 ? "◆" : "★") : theme.particleMode === "snow" ? "•" : "✦"}
+          </span>
+        ))}
+      </div>
+    )}
 
     <AnimatePresence>{notice && <motion.div className="toast-note" role="status" initial={{ opacity: 0, y: -10, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: .96 }}><BadgeCheck size={17} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="ปิดข้อความ"><X size={16} /></button></motion.div>}</AnimatePresence>
 
@@ -566,56 +656,89 @@ export default function Home() {
             </span>
           </div>
         )}
-        <section
-          className={theme.heroBannerUrl ? "hero-panel hero-modern has-banner" : "hero-panel hero-modern"}
-          style={theme.heroBannerUrl ? { backgroundImage: `linear-gradient(120deg, rgba(6,16,32,0.84), rgba(11,34,64,0.68)), url(${theme.heroBannerUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
-        >
-          <div className="hero-mesh-orb orb-1" aria-hidden="true" />
-          <div className="hero-mesh-orb orb-2" aria-hidden="true" />
-          <div className="hero-modern-inner">
-            <div className="hero-modern-copy">
-              <span className="hero-pill-badge"><Sparkles size={13} /> {theme.brandName} · เปิดบริการ 24 ชม.</span>
-              <h1>{heroTitleLines[0]} <span>{heroTitleLines.slice(1).join(" ") || "ช้อปง่าย ส่งไวทันใจ"}</span></h1>
-              <p>{theme.heroSubtitle}</p>
-              <div className="hero-actions">
-                <button className="primary-button" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>
-                  ดูสินค้าทั้งหมด <ArrowRight size={16} />
-                </button>
-                <button className="hero-secondary" onClick={() => switchView("wallet")}>
-                  เติมเงิน / ใส่โค้ด <Gift size={15} />
-                </button>
+        <section className="reco-welcome-hero">
+          <h1>
+            {heroTitleLines[0]}
+            <span>{heroTitleLines.slice(1).join(" ") || theme.brandName}</span>
+          </h1>
+          <p>{theme.heroSubtitle}</p>
+          <div className="reco-hero-actions">
+            <button className="primary-button" onClick={() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" })}>
+              ดูสินค้าทั้งหมด <ArrowRight size={16} />
+            </button>
+            <button className="reco-secondary-btn" onClick={() => switchView("wallet")}>
+              <Wallet size={16} /> เติมเงิน
+            </button>
+          </div>
+
+          <div className="reco-stats-grid" aria-label="สถิติร้านค้า">
+            <div className="reco-stat-card">
+              <div className="reco-stat-left">
+                <span className="reco-stat-icon"><Users size={15} /></span>
+                <span>ผู้ใช้งาน</span>
               </div>
+              <strong>{storePulse.memberCount} <small>คน</small></strong>
             </div>
-            {featuredProduct && (
-              <motion.button type="button" className="hero-spot-card" whileHover={{ y: -3, scale: 1.01 }} whileTap={{ scale: 0.98 }} onClick={() => openQuickView(featuredProduct)}>
-                <span className="floating-card-icon"><Flame size={18} /></span>
-                <span className="hero-spot-copy">
-                  <small>สินค้าแนะนำตอนนี้</small>
-                  <b>{featuredProduct.title}</b>
-                  <em>{money(featuredProduct.price)} · {featuredProduct.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${featuredProduct.stock ?? 0} ชิ้น`}</em>
-                </span>
-                <ArrowRight size={16} />
-              </motion.button>
-            )}
+            <div className="reco-stat-card">
+              <div className="reco-stat-left">
+                <span className="reco-stat-icon"><Layers size={15} /></span>
+                <span>หมวดหมู่</span>
+              </div>
+              <strong>{catalog.categories.length} <small>หมวด</small></strong>
+            </div>
+            <div className="reco-stat-card">
+              <div className="reco-stat-left">
+                <span className="reco-stat-icon"><PackageCheck size={15} /></span>
+                <span>คลังสินค้า</span>
+              </div>
+              <strong>{products.reduce((s, p) => s + (p.stockMode === "unlimited" ? 1 : Number(p.stock ?? 0)), 0)} <small>ชิ้น</small></strong>
+            </div>
+            <div className="reco-stat-card">
+              <div className="reco-stat-left">
+                <span className="reco-stat-icon"><BadgeCheck size={15} /></span>
+                <span>ขายแล้ว</span>
+              </div>
+              <strong>{storePulse.soldCount} <small>ชิ้น</small></strong>
+            </div>
           </div>
         </section>
 
-        <section className="quick-services-compact" aria-label="บริการร้าน">
-          <button onClick={() => switchView("wallet")} className="service-tile">
-            <span className="service-icon service-purple"><Gift size={18} /></span>
-            <b>เติมเงิน & โค้ด</b>
-            <small>TrueMoney / ใส่โค้ด</small>
-          </button>
-          <button onClick={() => switchView("orders")} className="service-tile">
-            <span className="service-icon service-green"><PackageCheck size={18} /></span>
-            <b>เช็กออเดอร์</b>
-            <small>ดูรหัสและสถานะ</small>
-          </button>
-          <button onClick={() => setInfoModal("contact")} className="service-tile">
-            <span className="service-icon service-cyan"><Headphones size={18} /></span>
-            <b>ทักแอดมิน</b>
-            <small>สอบถามได้ตลอด</small>
-          </button>
+        {theme.heroBannerUrl && (
+          <section className="reco-banner-4x1">
+            <img src={theme.heroBannerUrl} alt={theme.brandName} />
+          </section>
+        )}
+
+        <section className="reco-quick-tiles" aria-label="เมนูลัด">
+          {(theme.quickTiles && theme.quickTiles.length > 0 ? theme.quickTiles : defaultQuickTiles).slice(0, 4).map((tile) => {
+            const onTileClick = () => {
+              if (tile.action === "wallet") return switchView("wallet");
+              if (tile.action === "orders") return switchView("orders");
+              if (tile.action === "support") return setInfoModal("contact");
+              if (tile.action === "minigame") {
+                setCategory(miniGamesConfig.categoryName);
+                setTimeout(() => document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" }), 60);
+                return;
+              }
+              if (tile.action === "url" && tile.customUrl && /^https?:\/\//i.test(tile.customUrl)) {
+                window.open(tile.customUrl, "_blank", "noopener,noreferrer");
+                return;
+              }
+              document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
+            };
+            return (
+              <button type="button" key={tile.id} className="reco-quick-tile" onClick={onTileClick}>
+                {tile.imageUrl ? (
+                  <img src={tile.imageUrl} alt={tile.title} />
+                ) : (
+                  <div className="reco-quick-tile-ph">
+                    <strong>{tile.title}</strong>
+                    <span>{tile.subtitle}</span>
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </section>
 
         <section className="section-block product-section" id="catalog">
@@ -640,16 +763,16 @@ export default function Home() {
                 const available = isAvailable(product);
                 return <motion.article className="product-card" key={product.id} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 320, damping: 24 }}>
                   <div className="product-card-clickable" onClick={() => openQuickView(product)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") openQuickView(product); }}>
-                    <div className={`product-art ${product.tone}`}><ProductArtwork productId={product.id} tone={product.tone} size="card" imageUrl={product.imageUrl || undefined} icon={product.icon} />{product.badge && <span className="product-badge">{product.badge}</span>}{discountFor(product) > 0 && <span className="product-discount-chip">ลด {discountFor(product)}%</span>}{!available && <span className="product-out-of-stock-chip">สินค้าหมด</span>}<span className="product-speed-pill"><ShieldCheck size={11} /> {product.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${product.stock ?? 0}`}</span></div>
+                    <div className={`product-art ${product.tone}`}><ProductArtwork productId={product.id} tone={product.tone} size="card" imageUrl={product.imageUrl || undefined} icon={product.icon} />{product.badge && <span className="product-badge">{product.badge}</span>}{!available && <span className="product-out-of-stock-chip">สินค้าหมด</span>}<span className="product-speed-pill"><ShieldCheck size={11} /> {product.stockMode === "unlimited" ? "พร้อมส่ง" : `เหลือ ${product.stock ?? 0}`}</span></div>
                     <div className="product-info-top"><span className="product-type">{product.category} <span className="type-dot">·</span> {product.type}</span><h3>{product.title}</h3><p>{product.description || ""}</p></div>
                   </div>
-                  <div className="product-info-bottom"><div className="product-bottom"><div><strong>{money(product.price)}</strong>{product.oldPrice && product.oldPrice > product.price && <del>{money(product.oldPrice)}</del>}</div></div><div className="product-action-row"><button className="buy-now-button" disabled={!available} onClick={() => openBuyModal(product)}>{available ? <>สั่งซื้อเลย <ArrowRight size={14} /></> : "สินค้าหมด"}</button><button className="add-button" disabled={!available} aria-label={`เพิ่ม ${product.title} ลงตะกร้า`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
+                  <div className="product-info-bottom"><div className="product-bottom"><div className="product-price-inline"><strong>{money(product.price)}</strong>{discountFor(product) > 0 && <span className="product-discount-fire"><Flame size={12} className="fire-flicker-icon" /> ลด {discountFor(product)}%</span>}{product.oldPrice && product.oldPrice > product.price && <del>{money(product.oldPrice)}</del>}</div></div><div className="product-action-row"><button className="buy-now-button" disabled={!available} onClick={() => openBuyModal(product)}>{available ? <>สั่งซื้อเลย <ArrowRight size={14} /></> : "สินค้าหมด"}</button><button className="add-button" disabled={!available} aria-label={`เพิ่ม ${product.title} ลงตะกร้า`} onClick={() => addToCart(product)}><Plus size={17} /></button></div></div>
                 </motion.article>;
               })}
 
               {visibleMiniGames.map((game) => (
                 <motion.article className="product-card" key={game.id} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 320, damping: 24 }}>
-                  <div className="product-card-clickable" onClick={() => { setActiveMiniGame(game); setGameResult(null); }} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") { setActiveMiniGame(game); setGameResult(null); } }}>
+                  <div className="product-card-clickable" onClick={() => openMiniGameModal(game)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") openMiniGameModal(game); }}>
                     <div className="product-art lavender">
                       <ProductArtwork productId={game.id} tone="lavender" size="card" imageUrl={game.prizes.find((p) => p.imageUrl)?.imageUrl || undefined} icon="🎁" />
                       {game.badge && <span className="product-badge">{game.badge}</span>}
@@ -664,7 +787,7 @@ export default function Home() {
                   <div className="product-info-bottom">
                     <div className="product-bottom"><div><strong>{game.price > 0 ? money(game.price) : "เล่นฟรี"}</strong></div></div>
                     <div className="product-action-row">
-                      <button className="buy-now-button" onClick={() => { setActiveMiniGame(game); setGameResult(null); }}>
+                      <button className="buy-now-button" onClick={() => openMiniGameModal(game)}>
                         ร่วมสนุกเลย <ArrowRight size={14} />
                       </button>
                     </div>
@@ -781,17 +904,28 @@ export default function Home() {
         <div className="minigame-play-body">
           <p className="minigame-play-desc">{activeMiniGame.description || "สุ่มรับของรางวัลพิเศษจากทางร้าน"}</p>
           {user && <div className="minigame-freespin-pill"><Ticket size={14} /> สิทธิ์สุ่มฟรีของคุณ: <b>{freeSpins} ครั้ง</b></div>}
-          {spinBusy && rollingIndex !== null && activeMiniGame.prizes[rollingIndex] && (
-            <div className="minigame-reel-stage" role="status">
-              <div className="minigame-reel-glow" />
-              <span className="minigame-reel-kicker">กำลังสุ่มรางวัลให้คุณ…</span>
-              <div className="minigame-reel-card">
-                {activeMiniGame.prizes[rollingIndex].imageUrl ? (
-                  <img src={activeMiniGame.prizes[rollingIndex].imageUrl} alt="" className="minigame-reel-img" />
-                ) : (
-                  <span className="minigame-reel-icon"><Gift size={28} /></span>
-                )}
-                <strong>{activeMiniGame.prizes[rollingIndex].label}</strong>
+          {conveyorCards.length > 0 && (
+            <div className="conveyor-stage" aria-label="รางเลื่อนสุ่มรางวัล">
+              <div className="conveyor-needle" aria-hidden="true" />
+              <div
+                className="conveyor-strip"
+                style={{
+                  transform: `translate3d(${conveyorOffset}px, 0, 0)`,
+                  transition: conveyorAnimate ? "transform 3400ms cubic-bezier(0.12, 0.86, 0.16, 1)" : "none",
+                }}
+              >
+                {conveyorCards.map((card, cIdx) => (
+                  <div className="conveyor-card" key={`${card.id}-${cIdx}`}>
+                    <div className="conveyor-card-thumb">
+                      {card.imageUrl ? (
+                        <img src={card.imageUrl} alt={card.label} />
+                      ) : (
+                        <span className="conveyor-card-icon"><Gift size={24} /></span>
+                      )}
+                    </div>
+                    <span className="conveyor-card-title">{card.label}</span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -889,17 +1023,86 @@ export default function Home() {
       </motion.div>
     </div>}
 
-    {promoPopupOpen && theme.popupBannerUrl && (
+    {promoPopupOpen && allPopupSlides.length > 0 && (
       <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPromoPopupOpen(false)}>
         <div className="modal-card promo-popup-card" onClick={(e) => e.stopPropagation()}>
-          <div className="modal-head">
-            <h3>ประกาศจากทางร้าน</h3>
-            <button type="button" className="icon-button" onClick={() => setPromoPopupOpen(false)} aria-label="ปิด">
-              <X size={18} />
+          <div className="promo-popup-media-wrap">
+            <span className="promo-popup-counter">
+              {String(popupSlideIdx + 1).padStart(2, "0")} / {String(allPopupSlides.length).padStart(2, "0")}
+            </span>
+            <button type="button" className="promo-popup-close-pill" onClick={() => setPromoPopupOpen(false)} aria-label="ปิด">
+              <X size={16} />
+            </button>
+            <img src={allPopupSlides[popupSlideIdx % allPopupSlides.length]} alt="ประกาศจากทางร้าน" className="promo-popup-img-1x1" />
+            {allPopupSlides.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="promo-slide-nav prev"
+                  onClick={() => setPopupSlideIdx((prev) => (prev - 1 + allPopupSlides.length) % allPopupSlides.length)}
+                  aria-label="ภาพก่อนหน้า"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <button
+                  type="button"
+                  className="promo-slide-nav next"
+                  onClick={() => setPopupSlideIdx((prev) => (prev + 1) % allPopupSlides.length)}
+                  aria-label="ภาพถัดไป"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </>
+            )}
+          </div>
+          <div className="promo-popup-footer">
+            <label className="promo-mute-check">
+              <input
+                type="checkbox"
+                onChange={(e) => {
+                  try {
+                    if (e.target.checked) {
+                      window.localStorage.setItem("bluearc_popup_mute_until", String(Date.now() + 3600000));
+                    } else {
+                      window.localStorage.removeItem("bluearc_popup_mute_until");
+                    }
+                  } catch {
+                    undefined;
+                  }
+                }}
+              />
+              <span>ไม่แสดงอีกใน 1 ชั่วโมง</span>
+            </label>
+            <button type="button" className="primary-button promo-ok-btn" onClick={() => setPromoPopupOpen(false)}>
+              รับทราบ
             </button>
           </div>
-          <img src={theme.popupBannerUrl} alt="ประกาศจากทางร้าน" className="promo-popup-img-1x1" />
         </div>
+      </div>
+    )}
+
+    {view === "store" && theme.showRecentPurchases !== false && !recentClosed && storePulse.recentPurchases.length > 0 && (
+      <div className="recent-purchase-float" role="status">
+        <div className="recent-purchase-head">
+          <span className="recent-dot" />
+          <strong>ซื้อล่าสุด</strong>
+          <span className="recent-count">{storePulse.recentPurchases.length}</span>
+          <button type="button" className="recent-close-btn" onClick={() => setRecentClosed(true)} aria-label="ปิด">
+            <X size={13} />
+          </button>
+        </div>
+        {(() => {
+          const item = storePulse.recentPurchases[recentIdx % storePulse.recentPurchases.length];
+          return (
+            <div className="recent-purchase-body">
+              <span className="recent-purchase-icon"><PackageCheck size={18} /></span>
+              <div className="recent-purchase-copy">
+                <b>{item.title}</b>
+                <small>{item.buyer} · ซื้อ {item.quantity} ชิ้น</small>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     )}
 

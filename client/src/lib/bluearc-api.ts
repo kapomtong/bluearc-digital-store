@@ -117,6 +117,26 @@ export interface PersonalDiscount {
   note?: string;
 }
 
+export interface EmailVerifyPerk {
+  enabled: boolean;
+  rewardType: "wallet_credit" | "free_spin" | "discount_percent";
+  value: number;
+  note?: string;
+  summary?: string;
+}
+
+export interface StorePulse {
+  memberCount: number;
+  soldCount: number;
+  recentPurchases: Array<{
+    id: string;
+    buyer: string;
+    title: string;
+    quantity: number;
+    createdAt: string;
+  }>;
+}
+
 export interface AdminMember {
   userId: string;
   email: string;
@@ -246,8 +266,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const bluearcApi = {
-  getMe: () => request<{ user: BlueArcUser | null; isAdmin: boolean; personalDiscount?: PersonalDiscount | null }>("/auth/me"),
-  updateProfile: (input: { displayName?: string; email?: string; newPassword?: string }) => request<{ user: BlueArcUser }>("/auth/profile", { method: "PATCH", body: JSON.stringify(input) }),
+  getMe: () => request<{ user: BlueArcUser | null; isAdmin: boolean; personalDiscount?: PersonalDiscount | null; emailVerified?: boolean; emailVerifyPerk?: EmailVerifyPerk | null }>("/auth/me"),
+  updateProfile: (input: { displayName?: string; email?: string; currentPassword?: string; newPassword?: string }) => request<{ user: BlueArcUser }>("/auth/profile", { method: "PATCH", body: JSON.stringify(input) }),
+  sendEmailOtp: () => request<{ sent: boolean; provider: string; expiresAt: string; previewOtp?: string; previewHtml?: string; message: string }>("/auth/email-otp/send", { method: "POST", body: "{}" }),
+  verifyEmailOtp: (otp: string) => request<{ verified: boolean; grantedSummary?: string; emailVerified: boolean }>("/auth/email-otp/verify", { method: "POST", body: JSON.stringify({ otp }) }),
+  getStorePulse: () => request<StorePulse>("/store-pulse"),
   signUp: (email: string, password: string, displayName: string) => request<{ user: BlueArcUser | null; confirmationRequired: boolean; message?: string }>("/auth/signup", { method: "POST", body: JSON.stringify({ email, password, displayName }) }),
   signIn: (email: string, password: string) => request<{ user: BlueArcUser; isAdmin: boolean }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   signOut: async () => {
@@ -301,5 +324,7 @@ export const bluearcApi = {
     saveNotifications: (config: NotificationConfig) => request<{ config: NotificationConfig }>("/admin/notifications", { method: "PUT", body: JSON.stringify(config) }),
     testNotification: (discordWebhookUrl: string) => request<{ ok: boolean }>("/admin/notifications/test", { method: "POST", body: JSON.stringify({ discordWebhookUrl }) }),
     markNotificationsRead: (clear = false) => request<{ notifications: AdminNotificationItem[] }>("/admin/notifications/read", { method: "POST", body: JSON.stringify({ clear }) }),
+    emailVerifyPerk: () => request<{ perk: EmailVerifyPerk }>("/admin/email-verify-perk"),
+    saveEmailVerifyPerk: (perk: EmailVerifyPerk) => request<{ perk: EmailVerifyPerk }>("/admin/email-verify-perk", { method: "PUT", body: JSON.stringify(perk) }),
   },
 };

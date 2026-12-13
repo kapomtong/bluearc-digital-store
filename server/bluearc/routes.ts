@@ -33,6 +33,7 @@ import {
   validateMediaDimensions,
 } from "./validation.js";
 import { submitTrueMoneyGift } from "./truemoney.js";
+import { buildOtpGmailHtml, sendOtpEmailIfConfigured } from "./email-template.js";
 import {
   creditWalletSafe,
   debitWalletSafe,
@@ -43,7 +44,11 @@ import {
   getNotificationConfig,
   getNotifications,
   getStockPools,
+  formatEmailVerifyPerkSummary,
+  getEmailOtps,
+  getEmailVerifyPerk,
   getUserDiscounts,
+  getVerifiedEmails,
   notifyEvent,
   sanitizePublicMedia,
   saveAdminSettingsRaw,
@@ -288,15 +293,20 @@ export function registerBlueArcRoutes(app: Express) {
   app.get(`${API}/auth/me`, route(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const user = await currentUser(req, res);
-    if (!user) return void res.json({ user: null, isAdmin: false, personalDiscount: null });
+    if (!user) return void res.json({ user: null, isAdmin: false, personalDiscount: null, emailVerified: false, emailVerifyPerk: null });
     await bootstrapUser(user);
     const settings = await getAdminSettingsRaw().catch(() => ({ truewalletPhone: null, media: {} }));
     const vip = getUserDiscounts(settings.media)[user.id];
     const personalDiscount = vip && vip.enabled && vip.percent > 0 ? { percent: vip.percent, note: vip.note || "" } : null;
+    const verifiedMap = getVerifiedEmails(settings.media);
+    const emailVerified = Boolean(verifiedMap[user.id]?.email?.toLowerCase() === user.email.toLowerCase());
+    const perk = getEmailVerifyPerk(settings.media);
     res.json({
       user: userView(user),
       isAdmin: isBlueArcAdmin(user),
       personalDiscount,
+      emailVerified,
+      emailVerifyPerk: { ...perk, summary: formatEmailVerifyPerkSummary(perk) },
     });
   }));
 
@@ -306,10 +316,20 @@ export function registerBlueArcRoutes(app: Express) {
     const body = bodyObject(req.body);
     const nextDisplayName = body.displayName !== undefined ? text(body.displayName, 80) : (user.user_metadata?.full_name as string || user.user_metadata?.name as string || "");
     const nextEmail = body.email !== undefined ? text(body.email, 254).toLowerCase() : user.email;
+    const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
     const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
 
-    if (newPassword && newPassword.length < 6) {
-      throw new BlueArcHttpError(400, "รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+    if (newPassword) {
+      if (!currentPassword) {
+        throw new BlueArcHttpError(400, "กรุณากรอกรหัสผ่านเดิมเพื่อยืนยันตัวตนก่อนเปลี่ยนรหัสผ่าน");
+      }
+      if (newPassword.length < 6) {
+        throw new BlueArcHttpError(400, "รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+      }
+      const verifyRes = await signIn(user.email, currentPassword).catch(() => null);
+      if (!verifyRes || !verifyRes.ok) {
+        throw new BlueArcHttpError(400, "รหัสผ่านเดิมไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง");
+      }
     }
     if (!nextEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
       throw new BlueArcHttpError(400, "รูปแบบอีเมลไม่ถูกต้อง");
@@ -631,7 +651,7 @@ export function registerBlueArcRoutes(app: Express) {
     const incomingMedia = body.media && typeof body.media === "object" && !Array.isArray(body.media) ? body.media : {};
     const current = await getAdminSettingsRaw();
     const mergedMedia: Record<string, unknown> = { ...current.media, ...incomingMedia };
-    for (const privKey of ["__stockPools", "__codes", "__codeRedemptions", "__freeSpins", "__notifications", "__notificationConfig", "__userDiscounts"]) {
+    for (const privKey of ["__stockPools", "__codes", "__codeRedemptions", "__freeSpins", "__notifications", "__notificationConfig", "__userDiscounts", "__emailVerifyPerk", "__emailOtps", "__verifiedEmails"]) {
       if (current.media[privKey] !== undefined) mergedMedia[privKey] = current.media[privKey];
     }
     res.json(await saveAdminSettingsRaw(text(body.truewalletPhone, 24), mergedMedia, user.id));
@@ -1136,4 +1156,160 @@ export function registerBlueArcRoutes(app: Express) {
     res.json({ notifications: nextList });
   }));
 
+
+  app.post(`${API}/auth/email-otp/send`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    const verifiedMap = getVerifiedEmails(settings.media);
+    if (verifiedMap[user.id]?.email?.toLowerCase() === user.email.toLowerCase()) {
+      throw new BlueArcHttpError(400, "อีเมลนี้ได้รับการยืนยันแล้ว");
+    }
+    const otp = String(randomInt(100000, 1000000));
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const otps = getEmailOtps(settings.media);
+    otps[user.id] = { code: otp, email: user.email, expiresAt };
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailOtps: otps }, user.id);
+
+    const themeObj = settings.media.__theme && typeof settings.media.__theme === "object" ? settings.media.__theme as Record<string, unknown> : {};
+    const brandName = typeof themeObj.brandName === "string" && themeObj.brandName.trim() ? themeObj.brandName.trim() : "BlueArc";
+    const perk = getEmailVerifyPerk(settings.media);
+    const perkSummary = formatEmailVerifyPerkSummary(perk);
+    const mailRes = await sendOtpEmailIfConfigured({ to: user.email, brandName, otp, perkSummary });
+    const previewHtml = mailRes.sent ? undefined : buildOtpGmailHtml({ brandName, email: user.email, otp, perkSummary });
+
+    res.json({
+      sent: mailRes.sent,
+      provider: mailRes.provider,
+      expiresAt,
+      previewOtp: mailRes.sent ? undefined : otp,
+      previewHtml,
+      message: mailRes.sent
+        ? `ส่งรหัส OTP 6 หลักไปยัง ${user.email} แล้ว กรุณาเช็กกล่องจดหมาย Gmail ของคุณ`
+        : "สร้างรหัส OTP และตัวอย่างอีเมลแล้ว (ยังไม่ได้ตั้งค่า RESEND_API_KEY บนเซิร์ฟเวอร์)",
+    });
+  }));
+
+  app.post(`${API}/auth/email-otp/verify`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await signedInBlueArcUser(req, res);
+    const body = bodyObject(req.body);
+    const code = text(body.otp, 12).replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(code)) {
+      throw new BlueArcHttpError(400, "กรุณากรอกรหัส OTP 6 หลักให้ครบถ้วน");
+    }
+    const settings = await getAdminSettingsRaw();
+    const verifiedMap = getVerifiedEmails(settings.media);
+    if (verifiedMap[user.id]?.email?.toLowerCase() === user.email.toLowerCase()) {
+      return void res.json({ verified: true, grantedSummary: "", emailVerified: true });
+    }
+    const otps = getEmailOtps(settings.media);
+    const record = otps[user.id];
+    if (!record || record.email.toLowerCase() !== user.email.toLowerCase()) {
+      throw new BlueArcHttpError(400, "ยังไม่ได้ขอรหัส OTP กรุณากดส่งรหัสก่อน");
+    }
+    if (new Date(record.expiresAt).getTime() < Date.now()) {
+      throw new BlueArcHttpError(400, "รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัสใหม่อีกครั้ง");
+    }
+    if (record.code !== code) {
+      throw new BlueArcHttpError(400, "รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง");
+    }
+
+    delete otps[user.id];
+    verifiedMap[user.id] = { email: user.email, verifiedAt: new Date().toISOString() };
+    let nextMedia: Record<string, unknown> = {
+      ...settings.media,
+      __emailOtps: otps,
+      __verifiedEmails: verifiedMap,
+    };
+
+    const perk = getEmailVerifyPerk(settings.media);
+    let grantedSummary = "";
+    if (perk.enabled && perk.value > 0) {
+      if (perk.rewardType === "wallet_credit") {
+        await creditWalletSafe(user.id, perk.value, "โบนัสยืนยันอีเมล", "email_verify", user.id);
+        grantedSummary = `รับเครดิตเข้ากระเป๋า ${perk.value} บาทเรียบร้อย`;
+      } else if (perk.rewardType === "free_spin") {
+        const spins = getFreeSpinsMap(nextMedia);
+        const addCount = Math.max(1, Math.floor(perk.value));
+        spins[user.id] = (spins[user.id] || 0) + addCount;
+        nextMedia = { ...nextMedia, __freeSpins: spins };
+        grantedSummary = `รับสิทธิ์สุ่มมินิเกมฟรี ${addCount} ครั้งเรียบร้อย`;
+      } else if (perk.rewardType === "discount_percent") {
+        const discounts = getUserDiscounts(nextMedia);
+        const existing = discounts[user.id];
+        const nextPercent = Math.min(90, Math.max(existing?.percent ?? 0, perk.value));
+        discounts[user.id] = {
+          percent: nextPercent,
+          enabled: true,
+          note: perk.note || "สิทธิ์ส่วนลดจากยืนยันอีเมล",
+          updatedAt: new Date().toISOString(),
+        };
+        nextMedia = { ...nextMedia, __userDiscounts: discounts };
+        grantedSummary = `ปลดล็อกส่วนลดทั้งร้าน ${nextPercent}% เรียบร้อย`;
+      }
+    }
+
+    await saveAdminSettingsRaw(settings.truewalletPhone, nextMedia, user.id);
+    res.json({ verified: true, grantedSummary, emailVerified: true });
+  }));
+
+  app.get(`${API}/admin/email-verify-perk`, route(async (req, res) => {
+    await adminUser(req, res);
+    const settings = await getAdminSettingsRaw();
+    res.json({ perk: getEmailVerifyPerk(settings.media) });
+  }));
+
+  app.put(`${API}/admin/email-verify-perk`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const rewardType = body.rewardType === "free_spin" || body.rewardType === "discount_percent" ? body.rewardType : "wallet_credit";
+    const value = Number(body.value);
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new BlueArcHttpError(400, "กรุณากรอกมูลค่าหรือจำนวนสิทธิ์มากกว่า 0");
+    }
+    if (rewardType === "discount_percent" && value > 90) {
+      throw new BlueArcHttpError(400, "ส่วนลดต้องไม่เกิน 90%");
+    }
+    const perk = {
+      enabled: body.enabled === true,
+      rewardType,
+      value: Math.round(value * 100) / 100,
+      note: text(body.note, 200),
+    };
+    const settings = await getAdminSettingsRaw();
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailVerifyPerk: perk }, user.id);
+    res.json({ perk });
+  }));
+
+  app.get(`${API}/store-pulse`, route(async (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
+    const [members, orders] = await Promise.all([
+      rpc<Array<{ userId: string }>>("bluearc_admin_members").catch(() => []),
+      rpc<Array<{ id: string; status: string; createdAt: string; email?: string; items?: Array<{ title?: string; quantity?: number }> }>>("bluearc_admin_orders").catch(() => []),
+    ]);
+    const validOrders = (Array.isArray(orders) ? orders : []).filter((o) => !["cancelled", "failed", "refunded"].includes(String(o.status || "")));
+    const soldCount = validOrders.reduce((sum, o) => {
+      const q = Array.isArray(o.items) ? o.items.reduce((s, it) => s + Math.max(1, Number(it.quantity || 1)), 0) : 1;
+      return sum + q;
+    }, 0);
+    const recentPurchases = validOrders.slice(0, 6).map((o) => {
+      const rawName = String(o.email || "user").split("@")[0] || "user";
+      const maskedBuyer = rawName.length <= 3 ? `${rawName[0] || "u"}***` : `${rawName.slice(0, 3)}***`;
+      const firstItem = Array.isArray(o.items) && o.items[0] ? o.items[0] : null;
+      return {
+        id: o.id,
+        buyer: maskedBuyer,
+        title: firstItem?.title || "สินค้าดิจิทัล",
+        quantity: Math.max(1, Number(firstItem?.quantity || 1)),
+        createdAt: o.createdAt,
+      };
+    });
+    res.json({
+      memberCount: Array.isArray(members) ? members.length : 0,
+      soldCount,
+      recentPurchases,
+    });
+  }));
 }

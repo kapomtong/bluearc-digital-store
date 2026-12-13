@@ -9,6 +9,8 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  MailCheck,
+  Send,
   Monitor,
   Moon,
   PackageCheck,
@@ -21,7 +23,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { bluearcApi, type BlueArcUser, type PersonalDiscount } from "@/lib/bluearc-api";
+import { bluearcApi, type BlueArcUser, type EmailVerifyPerk, type PersonalDiscount } from "@/lib/bluearc-api";
 import { getPasswordStrength } from "@/lib/password-strength";
 
 interface SavedAccountItem {
@@ -66,6 +68,9 @@ interface UserAccountMenuProps {
   walletBalance: number | null;
   freeSpins: number;
   personalDiscount: PersonalDiscount | null;
+  emailVerified?: boolean;
+  emailVerifyPerk?: EmailVerifyPerk | null;
+  onEmailVerified?: () => void;
   surfacePref: "light" | "dark" | "system";
   onChangeSurfacePref: (next: "light" | "dark" | "system") => void;
   onUserUpdated: (nextUser: BlueArcUser) => void;
@@ -83,6 +88,9 @@ export function UserAccountMenu({
   walletBalance,
   freeSpins,
   personalDiscount,
+  emailVerified = false,
+  emailVerifyPerk = null,
+  onEmailVerified,
   surfacePref,
   onChangeSurfacePref,
   onUserUpdated,
@@ -99,8 +107,16 @@ export function UserAccountMenu({
 
   const [displayName, setDisplayName] = useState(user.displayName || "");
   const [email, setEmail] = useState(user.email);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [otpInput, setOtpInput] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpVerifyBusy, setOtpVerifyBusy] = useState(false);
+  const [otpMessage, setOtpMessage] = useState("");
+  const [otpError, setOtpError] = useState("");
+  const [otpPreviewCode, setOtpPreviewCode] = useState("");
+  const [otpPreviewHtml, setOtpPreviewHtml] = useState("");
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -131,8 +147,11 @@ export function UserAccountMenu({
     setMenuOpen(false);
     setSaveError("");
     setSwitchError("");
+    setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
+    setOtpError("");
+    setOtpMessage("");
     setSettingsTab(tab);
     setActiveModal(modal);
   };
@@ -141,6 +160,10 @@ export function UserAccountMenu({
     e.preventDefault();
     setSaveError("");
     if (settingsTab === "password") {
+      if (!currentPassword) {
+        setSaveError("กรุณากรอกรหัสผ่านเดิมเพื่อยืนยันตัวตน");
+        return;
+      }
       if (newPassword.length < 6) {
         setSaveError("รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
         return;
@@ -154,7 +177,7 @@ export function UserAccountMenu({
     try {
       const payload = settingsTab === "profile"
         ? { displayName: displayName.trim(), email: email.trim() }
-        : { newPassword };
+        : { currentPassword, newPassword };
       const res = await bluearcApi.updateProfile(payload);
       onUserUpdated(res.user);
       setActiveModal(null);
@@ -163,6 +186,46 @@ export function UserAccountMenu({
       setSaveError(cause instanceof Error ? cause.message : "ไม่สามารถบันทึกข้อมูลได้");
     } finally {
       setSaveBusy(false);
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setOtpBusy(true);
+    setOtpError("");
+    setOtpMessage("");
+    try {
+      const res = await bluearcApi.sendEmailOtp();
+      setOtpMessage(res.message);
+      setOtpPreviewCode(res.previewOtp || "");
+      setOtpPreviewHtml(res.previewHtml || "");
+      notify(res.sent ? "ส่งรหัส OTP ไปยัง Gmail ของคุณแล้ว" : "สร้างรหัส OTP เรียบร้อย");
+    } catch (cause) {
+      setOtpError(cause instanceof Error ? cause.message : "ส่งรหัส OTP ไม่สำเร็จ");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(otpInput.trim())) {
+      setOtpError("กรุณากรอกรหัส OTP 6 หลัก");
+      return;
+    }
+    setOtpVerifyBusy(true);
+    setOtpError("");
+    try {
+      const res = await bluearcApi.verifyEmailOtp(otpInput.trim());
+      setOtpInput("");
+      setOtpPreviewCode("");
+      setOtpPreviewHtml("");
+      setOtpMessage(res.grantedSummary ? `ยืนยันอีเมลสำเร็จ! ${res.grantedSummary}` : "ยืนยันอีเมลเรียบร้อยแล้ว");
+      notify(res.grantedSummary ? `ยืนยันอีเมลสำเร็จ · ${res.grantedSummary}` : "ยืนยันอีเมลเรียบร้อยแล้ว");
+      onEmailVerified?.();
+    } catch (cause) {
+      setOtpError(cause instanceof Error ? cause.message : "รหัส OTP ไม่ถูกต้อง");
+    } finally {
+      setOtpVerifyBusy(false);
     }
   };
 
@@ -346,11 +409,52 @@ export function UserAccountMenu({
                 </div>
               </div>
 
-              <div className="user-perk-box is-active">
-                <div className="user-perk-icon"><UserCheck size={20} /></div>
-                <div>
-                  <strong>สถานะบัญชีสมาชิก</strong>
-                  <p>บัญชี <b>{user.email}</b> ยืนยันตัวตนแล้ว · พร้อมสะสมสิทธิ์และรับสินค้าอัตโนมัติ</p>
+              <div className={`user-perk-box ${emailVerified ? "is-active" : ""}`}>
+                <div className="user-perk-icon">{emailVerified ? <MailCheck size={20} /> : <UserCheck size={20} />}</div>
+                <div style={{ width: "100%" }}>
+                  <strong>{emailVerified ? "ยืนยันอีเมลแล้ว" : "ยืนยันอีเมลรับสิทธิ์พิเศษ (OTP)"}</strong>
+                  {emailVerified ? (
+                    <p>บัญชี <b>{user.email}</b> ยืนยันอีเมลเรียบร้อยแล้ว · พร้อมสะสมสิทธิ์และรับสินค้าอัตโนมัติ</p>
+                  ) : (
+                    <>
+                      <p>
+                        บัญชี <b>{user.email}</b> ยังไม่ได้ยืนยันอีเมล
+                        {emailVerifyPerk?.enabled && emailVerifyPerk.summary ? ` · ยืนยันตอนนี้: ${emailVerifyPerk.summary}` : ""}
+                      </p>
+                      <div className="user-otp-box">
+                        <div className="user-otp-actions">
+                          <button type="button" className="outline-button" onClick={() => void handleSendOtp()} disabled={otpBusy}>
+                            {otpBusy ? <Loader2 size={14} className="spin-icon" /> : <Send size={14} />} ส่งรหัส OTP ไปที่ Gmail
+                          </button>
+                        </div>
+                        {otpMessage && <p className="user-otp-info">{otpMessage}</p>}
+                        {otpPreviewCode && (
+                          <div className="user-otp-preview">
+                            <span>รหัส OTP ทดสอบ: <b>{otpPreviewCode}</b></span>
+                            {otpPreviewHtml && (
+                              <details>
+                                <summary>ดูตัวอย่างหน้าตาอีเมลใน Gmail</summary>
+                                <iframe title="Gmail OTP Preview" srcDoc={otpPreviewHtml} className="user-otp-iframe" />
+                              </details>
+                            )}
+                          </div>
+                        )}
+                        <form className="user-otp-verify-row" onSubmit={(e) => void handleVerifyOtp(e)}>
+                          <input
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={otpInput}
+                            onChange={(e) => setOtpInput(e.target.value.replace(/\D+/g, ""))}
+                            placeholder="กรอกรหัส OTP 6 หลัก"
+                          />
+                          <button type="submit" className="primary-button" disabled={otpVerifyBusy || otpInput.length < 6}>
+                            {otpVerifyBusy ? <Loader2 size={14} className="spin-icon" /> : <Check size={14} />} ยืนยัน OTP
+                          </button>
+                        </form>
+                        {otpError && <p className="user-form-error" role="alert">{otpError}</p>}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -399,6 +503,16 @@ export function UserAccountMenu({
                 </>
               ) : (
                 <>
+                  <label>
+                    <span>รหัสผ่านเดิม (ยืนยันตัวตน)</span>
+                    <input
+                      type="password"
+                      required
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="กรอกรหัสผ่านปัจจุบันของคุณ"
+                    />
+                  </label>
                   <label>
                     <span>รหัสผ่านใหม่</span>
                     <input

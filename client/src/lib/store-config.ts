@@ -8,10 +8,22 @@ export interface StoreContactConfig {
   note: string;
 }
 
+export interface QuickTileConfig {
+  id: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  action: "catalog" | "wallet" | "orders" | "minigame" | "support" | "url";
+  customUrl?: string;
+}
+
 export interface StoreThemeConfig {
   brandName: string;
   logoUrl: string;
   toplineText: string;
+  marqueeText?: string;
+  particleMode?: "none" | "sparkles" | "gaming" | "snow";
+  showRecentPurchases?: boolean;
   heroEyebrow: string;
   heroTitle: string;
   heroSubtitle: string;
@@ -22,6 +34,8 @@ export interface StoreThemeConfig {
   sideBannerUrl?: string;
   helpBannerUrl?: string;
   popupBannerUrl?: string;
+  popupSlides?: string[];
+  quickTiles?: QuickTileConfig[];
   primaryColor: string;
   accentColor: string;
   surfaceMode: "light" | "dark";
@@ -71,12 +85,22 @@ export const defaultStoreMenus: StoreMenuItemConfig[] = [
 
 const CATALOG_CACHE_KEY = "bluearc_catalog_cache_v1";
 
+export const defaultQuickTiles: QuickTileConfig[] = [
+  { id: "tile-1", title: "เติมเงินอัตโนมัติ", subtitle: "TrueMoney Gift เข้าไว", imageUrl: "", action: "wallet" },
+  { id: "tile-2", title: "เช็กออเดอร์ของฉัน", subtitle: "ดูโค้ดที่ได้รับทันที", imageUrl: "", action: "orders" },
+  { id: "tile-3", title: "มินิเกมรางเลื่อน", subtitle: "ลุ้นรางวัลใหญ่สุดคุ้ม", imageUrl: "", action: "minigame" },
+  { id: "tile-4", title: "ติดต่อแอดมิน", subtitle: "พร้อมช่วยดูแลตลอด 24 ชม.", imageUrl: "", action: "support" },
+];
+
 export const defaultThemeConfig: StoreThemeConfig = {
   brandName: "BlueArc",
   logoUrl: "",
   toplineText: "ร้านค้าดิจิทัลพร้อมส่ง · เช็กสถานะออเดอร์ได้ตลอด 24 ชม.",
+  marqueeText: "บริการขายสินค้าดิจิทัลอัตโนมัติ 24 ชม. · เติมเงิน TrueMoney Gift เข้าทันที · มีแอดมินคอยดูแลตลอด",
+  particleMode: "sparkles",
+  showRecentPurchases: true,
   heroEyebrow: "BLUEARC DIGITAL STORE",
-  heroTitle: "เลือกสินค้า\nสั่งซื้ออย่างมั่นใจ",
+  heroTitle: "ยินดีต้อนรับสู่ร้าน\nBlueArc Store",
   heroSubtitle: "เลือกช้อปสินค้าดิจิทัลได้ง่ายๆ เติมเงินเข้ากระเป๋าแล้วกดสั่งซื้อ รอรับสินค้าได้เลย",
   heroBannerUrl: "",
   desktopBgUrl: "",
@@ -85,6 +109,8 @@ export const defaultThemeConfig: StoreThemeConfig = {
   sideBannerUrl: "",
   helpBannerUrl: "",
   popupBannerUrl: "",
+  popupSlides: [],
+  quickTiles: defaultQuickTiles,
   primaryColor: "#0b5ca8",
   accentColor: "#168ce0",
   surfaceMode: "light",
@@ -130,10 +156,33 @@ export function parseStoreTheme(media: Record<string, unknown> | undefined): Sto
     typeof obj[key] === "string" && (obj[key] as string).trim() ? (obj[key] as string) : fallback;
   const color = (val: string, fallback: string) => (/^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : fallback);
 
+  const particleMode = obj.particleMode === "none" || obj.particleMode === "gaming" || obj.particleMode === "snow" || obj.particleMode === "sparkles"
+    ? obj.particleMode
+    : "sparkles";
+  const popupSlides = Array.isArray(obj.popupSlides)
+    ? obj.popupSlides.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+    : [];
+  const quickTiles = Array.isArray(obj.quickTiles) && obj.quickTiles.length > 0
+    ? obj.quickTiles
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+        .slice(0, 4)
+        .map((x, idx) => ({
+          id: typeof x.id === "string" ? x.id : `tile-${idx + 1}`,
+          title: typeof x.title === "string" ? x.title : defaultQuickTiles[idx]?.title || `เมนู ${idx + 1}`,
+          subtitle: typeof x.subtitle === "string" ? x.subtitle : defaultQuickTiles[idx]?.subtitle || "",
+          imageUrl: typeof x.imageUrl === "string" ? x.imageUrl : "",
+          action: (["catalog", "wallet", "orders", "minigame", "support", "url"].includes(String(x.action)) ? String(x.action) : "catalog") as QuickTileConfig["action"],
+          customUrl: typeof x.customUrl === "string" ? x.customUrl : "",
+        }))
+    : defaultQuickTiles;
+
   return {
     brandName: str("brandName", defaultThemeConfig.brandName),
     logoUrl: typeof obj.logoUrl === "string" ? obj.logoUrl : (typeof media?.logo === "string" ? media.logo : ""),
     toplineText: str("toplineText", defaultThemeConfig.toplineText),
+    marqueeText: str("marqueeText", defaultThemeConfig.marqueeText || defaultThemeConfig.toplineText),
+    particleMode,
+    showRecentPurchases: obj.showRecentPurchases !== false,
     heroEyebrow: str("heroEyebrow", defaultThemeConfig.heroEyebrow),
     heroTitle: str("heroTitle", defaultThemeConfig.heroTitle),
     heroSubtitle: str("heroSubtitle", defaultThemeConfig.heroSubtitle),
@@ -144,6 +193,8 @@ export function parseStoreTheme(media: Record<string, unknown> | undefined): Sto
     sideBannerUrl: typeof obj.sideBannerUrl === "string" ? obj.sideBannerUrl : "",
     helpBannerUrl: typeof obj.helpBannerUrl === "string" ? obj.helpBannerUrl : "",
     popupBannerUrl: typeof obj.popupBannerUrl === "string" ? obj.popupBannerUrl : "",
+    popupSlides,
+    quickTiles,
     primaryColor: color(str("primaryColor", defaultThemeConfig.primaryColor), defaultThemeConfig.primaryColor),
     accentColor: color(str("accentColor", defaultThemeConfig.accentColor), defaultThemeConfig.accentColor),
     surfaceMode: obj.surfaceMode === "dark" ? "dark" : "light",

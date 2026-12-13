@@ -26,6 +26,7 @@ import {
 import {
   bluearcApi,
   type AdminMember,
+  type EmailVerifyPerk,
   type AdminNotificationItem,
   type AdminSettings,
   type AdminTopup,
@@ -37,6 +38,7 @@ import {
 } from "@/lib/bluearc-api";
 import {
   defaultStoreMenus,
+  defaultQuickTiles,
   defaultThemeConfig,
   parseMiniGamesConfig,
   parseStoreMenus,
@@ -190,6 +192,62 @@ export function StockManagerPanel({
 
   return (
     <div className="ba-extra-stack">
+      <section className="admin-card">
+        <div className="admin-card-heading">
+          <div>
+            <h2>รางวัลหลังยืนยันอีเมล (OTP ในหน้าโปรไฟล์)</h2>
+            <p>ตอนสมัครสมาชิกจะไม่บังคับกรอก OTP แต่ถ้าลูกค้ากดยืนยันอีเมลในโปรไฟล์ จะได้รับสิทธิ์ที่คุณตั้งไว้ตรงนี้ทันที</p>
+          </div>
+          <Sparkles size={18} className="ba-blue-icon" />
+        </div>
+        <div className="ba-mg-form">
+          <label className="ba-notif-toggle ba-mg-full">
+            <input
+              type="checkbox"
+              checked={verifyPerk.enabled}
+              onChange={(e) => setVerifyPerk({ ...verifyPerk, enabled: e.target.checked })}
+            />
+            <span>เปิดให้รางวัลเมื่อลูกค้ายืนยันอีเมลสำเร็จ</span>
+          </label>
+          <div className="ba-field-stack">
+            <span>ประเภทรางวัล</span>
+            <CustomSelect
+              title="เลือกประเภทรางวัลยืนยันอีเมล"
+              value={verifyPerk.rewardType}
+              onChange={(val) => setVerifyPerk({ ...verifyPerk, rewardType: val as EmailVerifyPerk["rewardType"] })}
+              options={[
+                { value: "wallet_credit", label: "เครดิตเข้ากระเป๋าเงิน (บาท)" },
+                { value: "free_spin", label: "สิทธิ์สุ่มมินิเกมฟรี (ครั้ง)" },
+                { value: "discount_percent", label: "ส่วนลดทั้งร้านถาวร (%)" },
+              ]}
+            />
+          </div>
+          <label>
+            <span>จำนวน / มูลค่า</span>
+            <input
+              type="number"
+              min={1}
+              max={verifyPerk.rewardType === "discount_percent" ? 90 : 10000}
+              value={verifyPerk.value}
+              onChange={(e) => setVerifyPerk({ ...verifyPerk, value: Number(e.target.value) || 0 })}
+            />
+          </label>
+          <label className="ba-mg-full">
+            <span>หมายเหตุสิทธิ์ (ถ้ามี)</span>
+            <input
+              value={verifyPerk.note || ""}
+              onChange={(e) => setVerifyPerk({ ...verifyPerk, note: e.target.value })}
+              placeholder="เช่น สิทธิ์พิเศษสำหรับสมาชิกที่ยืนยันอีเมลแล้ว"
+              maxLength={120}
+            />
+          </label>
+          <div className="ba-mg-actions ba-mg-full">
+            <button type="button" className="game-settings-save" onClick={() => void saveVerifyPerk()} disabled={perkSaving}>
+              {perkSaving ? <LoaderCircle size={15} className="ba-spin" /> : <Check size={15} />} บันทึกรางวัลยืนยันอีเมล
+            </button>
+          </div>
+        </div>
+      </section>
       <section className="admin-card">
         <div className="admin-card-heading">
           <div>
@@ -1129,6 +1187,143 @@ export function ThemeStudioPanel({
             <input value={theme.toplineText} onChange={(e) => setTheme({ ...theme, toplineText: e.target.value })} maxLength={140} />
           </label>
 
+          <label className="ba-mg-full">
+            <span>ข้อความวิ่งใต้แถบเมนู (Marquee Bar)</span>
+            <input
+              value={theme.marqueeText || ""}
+              onChange={(e) => setTheme({ ...theme, marqueeText: e.target.value })}
+              placeholder="เช่น บริการขายสินค้าดิจิทัล 24 ชม. · เติมเงินเข้าทันที"
+              maxLength={200}
+            />
+          </label>
+
+          <div className="ba-field-stack">
+            <span>เอฟเฟกต์ Particle ลอยบนหน้าร้าน</span>
+            <CustomSelect
+              title="เลือกเอฟเฟกต์ Particle"
+              value={theme.particleMode || "sparkles"}
+              onChange={(val) => setTheme({ ...theme, particleMode: val as "none" | "sparkles" | "gaming" | "snow" })}
+              options={[
+                { value: "sparkles", label: "ประกายไฟ & ดาววิบวับ (แนะนำ)", hint: "ดูมีชีวิตชีวา ไม่บังเนื้อหา" },
+                { value: "gaming", label: "ไอคอนเกม & เหรียญลอย", hint: "สไตล์ร้านเกมมิ่ง" },
+                { value: "snow", label: "ละอองหิมะนุ่มๆ", hint: "มินิมอล สบายตา" },
+                { value: "none", label: "ปิดเอฟเฟกต์ Particle", hint: "แสดงเฉพาะพื้นหลังปกติ" },
+              ]}
+            />
+          </div>
+
+          <label className="ba-notif-toggle ba-mg-full" style={{ paddingTop: 6 }}>
+            <input
+              type="checkbox"
+              checked={theme.showRecentPurchases !== false}
+              onChange={(e) => setTheme({ ...theme, showRecentPurchases: e.target.checked })}
+            />
+            <span>แสดงแจ้งเตือน "ซื้อล่าสุด" มุมขวาล่างหน้าร้าน</span>
+          </label>
+
+          <div className="ba-mg-full ba-field-stack">
+            <span>ภาพการ์ดทางลัด 4 ช่องใต้แบนเนอร์ <em className="ba-ratio-badge">2:1 (1000×500 px)</em></span>
+            <div className="ba-quicktiles-grid">
+              {(theme.quickTiles && theme.quickTiles.length > 0 ? theme.quickTiles : defaultQuickTiles).map((tile, idx) => (
+                <div className="ba-quicktile-card" key={tile.id || idx}>
+                  <strong>การ์ดทางลัด #{idx + 1}</strong>
+                  <input
+                    value={tile.title}
+                    onChange={(e) => {
+                      const base = [...(theme.quickTiles && theme.quickTiles.length > 0 ? theme.quickTiles : defaultQuickTiles)];
+                      base[idx] = { ...base[idx], title: e.target.value };
+                      setTheme({ ...theme, quickTiles: base });
+                    }}
+                    placeholder="ชื่อการ์ด"
+                    maxLength={40}
+                  />
+                  <input
+                    value={tile.subtitle}
+                    onChange={(e) => {
+                      const base = [...(theme.quickTiles && theme.quickTiles.length > 0 ? theme.quickTiles : defaultQuickTiles)];
+                      base[idx] = { ...base[idx], subtitle: e.target.value };
+                      setTheme({ ...theme, quickTiles: base });
+                    }}
+                    placeholder="คำโปรยสั้นๆ"
+                    maxLength={60}
+                  />
+                  <CustomSelect
+                    title={`การทำงานการ์ด #${idx + 1}`}
+                    value={tile.action}
+                    onChange={(val) => {
+                      const base = [...(theme.quickTiles && theme.quickTiles.length > 0 ? theme.quickTiles : defaultQuickTiles)];
+                      base[idx] = { ...base[idx], action: val as typeof tile.action };
+                      setTheme({ ...theme, quickTiles: base });
+                    }}
+                    options={[
+                      { value: "catalog", label: "เลื่อนไปดูสินค้าทั้งหมด" },
+                      { value: "wallet", label: "เปิดหน้าเติมเงิน / ใส่โค้ด" },
+                      { value: "orders", label: "เปิดหน้าเช็กออเดอร์" },
+                      { value: "minigame", label: "เปิดหมวดมินิเกม" },
+                      { value: "support", label: "ติดต่อแอดมิน" },
+                      { value: "url", label: "เปิดลิงก์ภายนอก" },
+                    ]}
+                  />
+                  {tile.action === "url" && (
+                    <input
+                      value={tile.customUrl || ""}
+                      onChange={(e) => {
+                        const base = [...(theme.quickTiles && theme.quickTiles.length > 0 ? theme.quickTiles : defaultQuickTiles)];
+                        base[idx] = { ...base[idx], customUrl: e.target.value };
+                        setTheme({ ...theme, quickTiles: base });
+                      }}
+                      placeholder="https://..."
+                    />
+                  )}
+                  <ImageUploadInput
+                    value={tile.imageUrl || ""}
+                    onChange={(val) => {
+                      const base = [...(theme.quickTiles && theme.quickTiles.length > 0 ? theme.quickTiles : defaultQuickTiles)];
+                      base[idx] = { ...base[idx], imageUrl: val };
+                      setTheme({ ...theme, quickTiles: base });
+                    }}
+                    placeholder="ภาพ 2:1 (1000×500 px)"
+                    maxWidth={1000}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="ba-mg-full ba-field-stack">
+            <span>สไลด์ป๊อปอัปประกาศเพิ่มเติม (เลื่อนซ้าย/ขวา) <em className="ba-ratio-badge">1:1 (1000×1000 px)</em></span>
+            <div className="ba-slides-list">
+              {(theme.popupSlides || []).map((slideUrl, sIdx) => (
+                <div className="ba-slide-row" key={sIdx}>
+                  <ImageUploadInput
+                    value={slideUrl}
+                    onChange={(val) => {
+                      const next = [...(theme.popupSlides || [])];
+                      next[sIdx] = val;
+                      setTheme({ ...theme, popupSlides: next });
+                    }}
+                    placeholder={`ภาพสไลด์ #${sIdx + 2} (1:1)`}
+                    maxWidth={1000}
+                  />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => setTheme({ ...theme, popupSlides: (theme.popupSlides || []).filter((_, i) => i !== sIdx) })}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="admin-date-btn"
+                onClick={() => setTheme({ ...theme, popupSlides: [...(theme.popupSlides || []), ""] })}
+              >
+                <Plus size={14} /> เพิ่มสไลด์ป๊อปอัป (1:1)
+              </button>
+            </div>
+          </div>
+
           <label>
             <span>ข้อความหัวข้อใหญ่ (บรรทัดที่ 1 / 2)</span>
             <textarea rows={2} value={theme.heroTitle} onChange={(e) => setTheme({ ...theme, heroTitle: e.target.value })} maxLength={120} />
@@ -1238,6 +1433,27 @@ export function UsersAndDiscountsPanel({
   const [discountEnabled, setDiscountEnabled] = useState(false);
   const [discountNote, setDiscountNote] = useState("");
   const [saveBusy, setSaveBusy] = useState(false);
+  const [verifyPerk, setVerifyPerk] = useState<EmailVerifyPerk>({ enabled: false, rewardType: "wallet_credit", value: 10, note: "โบนัสยืนยันอีเมล" });
+  const [perkSaving, setPerkSaving] = useState(false);
+
+  useEffect(() => {
+    void bluearcApi.admin.emailVerifyPerk().then((res) => {
+      if (res?.perk) setVerifyPerk(res.perk);
+    }).catch(() => undefined);
+  }, []);
+
+  const saveVerifyPerk = async () => {
+    setPerkSaving(true);
+    try {
+      const res = await bluearcApi.admin.saveEmailVerifyPerk(verifyPerk);
+      setVerifyPerk(res.perk);
+      notify("บันทึกสิทธิ์รางวัลหลังยืนยันอีเมล OTP แล้ว");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "บันทึกสิทธิ์ยืนยันอีเมลไม่สำเร็จ", true);
+    } finally {
+      setPerkSaving(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
