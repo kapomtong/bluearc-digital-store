@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import {
   assertCsrf,
@@ -71,6 +71,32 @@ function route(handler: RouteHandler) {
       });
     });
   };
+}
+
+
+// Lightweight in-memory rate limiter (per server instance). On serverless it only
+// slows bursts hitting the same warm instance; use Upstash/Redis for a hard global limit.
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function rateLimit(req: Request, scope: string, max: number, windowMs: number) {
+  const now = Date.now();
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
+  }
+  const ip = (req.header("x-forwarded-for")?.split(",")[0] || req.ip || "unknown").trim();
+  const key = `${scope}:${ip}`;
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return;
+  }
+  bucket.count += 1;
+  if (bucket.count > max) {
+    throw new BlueArcHttpError(429, "ส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่", "RATE_LIMITED");
+  }
+}
+
+function secureRandomUnit() {
+  return randomInt(0, 2 ** 48) / 2 ** 48;
 }
 
 function bodyObject(value: unknown): JsonObject {
@@ -223,6 +249,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/auth/signup`, route(async (req, res) => {
+    rateLimit(req, "signup", 5, 60000);
     requireCsrf(req);
     const body = bodyObject(req.body);
     const email = text(body.email, 254).toLowerCase();
@@ -244,6 +271,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/auth/login`, route(async (req, res) => {
+    rateLimit(req, "login", 10, 60000);
     requireCsrf(req);
     const body = bodyObject(req.body);
     const email = text(body.email, 254).toLowerCase();
@@ -457,6 +485,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/wallet/truewallet`, route(async (req, res) => {
+    rateLimit(req, "topup", 10, 60000);
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
     const apiKey = process.env.TRUEMONEY_GIFT_API_KEY;
@@ -800,6 +829,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/minigames/play`, route(async (req, res) => {
+    rateLimit(req, "minigame", 30, 60000);
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
     const body = bodyObject(req.body);
@@ -833,7 +863,7 @@ export function registerBlueArcRoutes(app: Express) {
     const validPrizes = game.prizes.filter((p) => Number(p.chance) > 0);
     const poolPrizes = validPrizes.length > 0 ? validPrizes : game.prizes;
     const totalWeight = poolPrizes.reduce((sum, p) => sum + Math.max(0, Number(p.chance) || 0), 0);
-    let roll = Math.random() * (totalWeight > 0 ? totalWeight : poolPrizes.length);
+    let roll = secureRandomUnit() * (totalWeight > 0 ? totalWeight : poolPrizes.length);
     let won = poolPrizes[poolPrizes.length - 1];
     for (const p of poolPrizes) {
       roll -= totalWeight > 0 ? Math.max(0, Number(p.chance) || 0) : 1;
@@ -850,6 +880,15 @@ export function registerBlueArcRoutes(app: Express) {
         ...workingMedia,
         __stockPools: { ...pools, [prizePoolKey]: prizePool.slice(1) },
       };
+    }
+
+    try {
+      await saveAdminSettingsRaw(settings.truewalletPhone, workingMedia, user.id);
+    } catch (error) {
+      if (!usedFreeSpin && Number(game.price) > 0) {
+        await creditWalletSafe(user.id, Number(game.price), `คืนเงินมินิเกม (บันทึกผลไม่สำเร็จ): ${game.title}`, "minigame_refund", `${game.id}:${randomUUID()}`).catch(() => undefined);
+      }
+      throw error;
     }
 
     await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
@@ -869,6 +908,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/codes/redeem`, route(async (req, res) => {
+    rateLimit(req, "redeem", 15, 60000);
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
     const body = bodyObject(req.body);
@@ -906,10 +946,7 @@ export function registerBlueArcRoutes(app: Express) {
     let newBalance: number | null = null;
     let freeSpins: number | null = null;
 
-    if (found.type === "wallet_credit") {
-      const credited = await creditWalletSafe(user.id, found.value, `แลกโค้ดรับเงิน ${found.code}`, "promo_code", found.code);
-      newBalance = credited?.balance ?? null;
-    } else if (found.type === "free_spin") {
+    if (found.type === "free_spin") {
       const map = getFreeSpinsMap(workingMedia);
       const nextSpins = (map[user.id] ?? 0) + Math.max(1, Math.floor(found.value));
       map[user.id] = nextSpins;
@@ -923,6 +960,18 @@ export function registerBlueArcRoutes(app: Express) {
       ...redemptions,
     ].slice(0, 300);
     workingMedia = { ...workingMedia, __codes: nextCodes, __codeRedemptions: nextRedemptions };
+
+    // Reserve the redemption FIRST (must succeed), then pay out. If payout fails, roll the reservation back.
+    await saveAdminSettingsRaw(settings.truewalletPhone, workingMedia, user.id);
+    if (found.type === "wallet_credit") {
+      try {
+        const credited = await creditWalletSafe(user.id, found.value, `แลกโค้ดรับเงิน ${found.code}`, "promo_code", `${found.code}:${randomUUID()}`);
+        newBalance = credited?.balance ?? null;
+      } catch (error) {
+        await saveAdminSettingsRaw(settings.truewalletPhone, settings.media, user.id).catch(() => undefined);
+        throw error;
+      }
+    }
 
     await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
       category: "code",

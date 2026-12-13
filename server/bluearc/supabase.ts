@@ -209,7 +209,7 @@ export async function currentSupabaseUser(req: Request, res: ExpressResponse): P
 
 export function isBlueArcAdmin(user: SupabaseUser) {
   const allowlisted = (process.env.BLUEARC_ADMIN_EMAIL || "").trim().toLowerCase();
-  const allowedSet = new Set(["kapomtong121@gmail.com"]);
+  const allowedSet = new Set<string>();
   if (allowlisted) {
     for (const em of allowlisted.split(",")) {
       const cleaned = em.trim().toLowerCase();
