@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { Link, useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowDownLeft, ArrowRight, BadgeCheck, ChevronDown, CircleHelp, Copy,
-  Flame, Gift, Headphones, LockKeyhole, Mail, Menu, MessageCircle, Minus, PackageCheck,
-  Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Ticket,
+  ArrowDownLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy,
+  Flame, Gift, Headphones, Layers, LockKeyhole, Mail, Megaphone, Menu, MessageCircle, Minus, PackageCheck,
+  Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Ticket, Users,
   Volume2, VolumeX, Wallet, X, Zap,
 } from "lucide-react";
 import { OrderCheckoutModal } from "@/components/OrderCheckoutModal";
 import { UserAccountMenu } from "@/components/UserAccountMenu";
 import { ProductArtwork } from "@/components/ProductArtwork";
-import { bluearcApi, BlueArcApiError, type BlueArcOrder, type BlueArcUser, type MiniGamePlayResult, type StoreCatalog, type WalletView } from "@/lib/bluearc-api";
+import { bluearcApi, BlueArcApiError, type BlueArcOrder, type BlueArcUser, type EmailVerifyPerk, type MiniGamePlayResult, type StoreCatalog, type StorePulse, type WalletView } from "@/lib/bluearc-api";
 import {
   parseMiniGamesConfig,
   parseStoreContact,
@@ -657,6 +657,10 @@ export default function Home() {
           </div>
         )}
         <section className="reco-welcome-hero">
+          <div className="reco-live-pill">
+            <span className="reco-live-dot" />
+            <span>พร้อมให้บริการอัตโนมัติ 24 ชม.</span>
+          </div>
           <h1>
             {heroTitleLines[0]}
             <span>{heroTitleLines.slice(1).join(" ") || theme.brandName}</span>
