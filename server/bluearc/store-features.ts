@@ -388,7 +388,7 @@ export interface AiSnapshotRecord {
 }
 
 export const DEFAULT_AI_BASE_URL = "https://api.maxplus-ai.cc/chinese-specials-premium/v1/chat/completions";
-export const DEFAULT_AI_MODEL = "deepseek-v4.1-flash-1017";
+export const DEFAULT_AI_MODEL = "deepseek-v4.1-flash";
 export const DEFAULT_AI_API_KEY = process.env.BLUEARC_AI_API_KEY || "ccsk-562c4855edc813cbdb285db26b432c4feb3665a88f32d7982c55a6bec190303b";
 
 export function getAiConfig(media: JsonRecord): AiConfigRecord {

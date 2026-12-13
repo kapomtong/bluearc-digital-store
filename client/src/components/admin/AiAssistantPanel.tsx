@@ -60,11 +60,11 @@ export function AiAssistantPanel({
   const [showConfig, setShowConfig] = useState(false);
 
   const [config, setConfig] = useState<AiAssistantConfigView>({
-    model: "deepseek-v4.1-flash-1017",
+    model: "deepseek-v4.1-flash",
     baseUrl: "https://api.maxplus-ai.cc/chinese-specials-premium/v1/chat/completions",
     hasCustomKey: false,
   });
-  const [cfgModel, setCfgModel] = useState("deepseek-v4.1-flash-1017");
+  const [cfgModel, setCfgModel] = useState("deepseek-v4.1-flash");
   const [cfgUrl, setCfgUrl] = useState("https://api.maxplus-ai.cc/chinese-specials-premium/v1/chat/completions");
   const [cfgKey, setCfgKey] = useState("");
   const [cfgSaving, setCfgSaving] = useState(false);
@@ -216,9 +216,21 @@ export function AiAssistantPanel({
 
         {showConfig && (
           <form className="ba-ai-config-box" onSubmit={(e) => void handleSaveConfig(e)}>
+            <div className="ba-ai-model-presets">
+              {["deepseek-v4.1-flash", "glm-5.3-flash", "qwen3.8-flash", "deepseek-v4-pro-0813"].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`ba-ai-model-preset-btn ${cfgModel === m ? "is-active" : ""}`}
+                  onClick={() => setCfgModel(m)}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
             <label>
               <span>โมเดล (Model)</span>
-              <input value={cfgModel} onChange={(e) => setCfgModel(e.target.value)} placeholder="deepseek-v4.1-flash-1017" />
+              <input value={cfgModel} onChange={(e) => setCfgModel(e.target.value)} placeholder="deepseek-v4.1-flash" />
             </label>
             <label>
               <span>API Endpoint (Chat Completions)</span>

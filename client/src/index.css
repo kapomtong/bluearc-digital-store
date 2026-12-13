@@ -6161,3 +6161,50 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 13.5px;
   background: #ffffff;
 }
+
+/* === MARQUEE CONTRAST FIX === */
+.marquee-trapezoid-bar {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #0f172a !important;
+  border: 1px solid rgba(11, 92, 168, 0.16) !important;
+  border-top: 0 !important;
+}
+
+.marquee-trapezoid-bar .marquee-scroll,
+.marquee-trapezoid-bar .marquee-scroll span {
+  color: #0f172a !important;
+}
+
+.store-dark .marquee-trapezoid-bar {
+  background: rgba(15, 23, 42, 0.96) !important;
+  color: #f8fafc !important;
+  border-color: rgba(56, 189, 248, 0.28) !important;
+}
+
+.store-dark .marquee-trapezoid-bar .marquee-scroll,
+.store-dark .marquee-trapezoid-bar .marquee-scroll span {
+  color: #f8fafc !important;
+}
+
+.ba-ai-model-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ba-ai-model-preset-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(11, 92, 168, 0.22);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ba-ai-model-preset-btn.is-active {
+  background: #0b5ca8;
+  color: #ffffff;
+  border-color: #0b5ca8;
+}
