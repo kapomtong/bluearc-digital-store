@@ -193,6 +193,26 @@ export default function Home() {
   );
 
   const [promoPopupOpen, setPromoPopupOpen] = useState(false);
+  const [surfacePref, setSurfacePref] = useState<"light" | "dark" | "system">(() => {
+    try {
+      const saved = window.localStorage.getItem("bluearc_surface_pref");
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    } catch {
+      undefined;
+    }
+    return "system";
+  });
+
+  const handleSurfacePref = (next: "light" | "dark" | "system") => {
+    setSurfacePref(next);
+    try {
+      window.localStorage.setItem("bluearc_surface_pref", next);
+    } catch {
+      undefined;
+    }
+  };
+
+  const resolvedDark = surfacePref === "dark" || (surfacePref === "system" && theme.surfaceMode === "dark");
 
   useEffect(() => {
     if (theme.popupBannerUrl && !window.sessionStorage.getItem("bluearc_popup_seen")) {
@@ -422,7 +442,7 @@ export default function Home() {
 
   const heroTitleLines = theme.heroTitle.split("\n");
 
-  return <div className={`${theme.surfaceMode === "dark" ? "store-app store-dark" : "store-app"}${(theme.desktopBgUrl || theme.tabletBgUrl || theme.mobileBgUrl) ? " has-custom-bg" : ""}`} style={themeVars}>
+  return <div className={`${resolvedDark ? "store-app store-dark" : "store-app"}${(theme.desktopBgUrl || theme.tabletBgUrl || theme.mobileBgUrl) ? " has-custom-bg" : ""}`} style={themeVars}>
     <div className="topline">
       <span><Sparkles size={13} /> {theme.brandName} Digital Store</span>
       <span className="topline-message">{theme.toplineText}</span>
@@ -430,6 +450,7 @@ export default function Home() {
     </div>
 
     <header className="store-header"><div className="header-inner">
+      <button className="icon-button menu-button menu-button-left" aria-label="เปิดเมนู" onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X size={21} /> : <Menu size={21} />}</button>
       <Link href="/" className="brand-link" onClick={() => switchView("store")}><Brand name={theme.brandName} logoUrl={theme.logoUrl} /></Link>
       <nav className={`main-nav ${mobileMenu ? "nav-open" : ""}`} aria-label="เมนูหลัก">
         {storeMenus.filter((m) => m.visible).map((m) => {
@@ -478,6 +499,8 @@ export default function Home() {
           <UserAccountMenu
             user={user}
             isAdmin={isAdmin}
+            surfacePref={surfacePref}
+            onChangeSurfacePref={handleSurfacePref}
             walletBalance={walletBalance}
             freeSpins={freeSpins}
             personalDiscount={personalDiscount}
@@ -503,7 +526,7 @@ export default function Home() {
         ) : (
           <button className="admin-link auth-login-link" onClick={() => setLocation("/login")}>เข้าสู่ระบบ</button>
         )}
-        <button className="icon-button menu-button" aria-label="เปิดเมนู" onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X size={21} /> : <Menu size={21} />}</button>
+        
       </div>
     </div></header>
 

@@ -1,19 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import {
   ArrowLeftRight,
   BadgePercent,
   Check,
-  ChevronDown,
-  Coins,
+  ChevronRight,
   KeyRound,
   Loader2,
   LogOut,
+  Monitor,
+  Moon,
   PackageCheck,
-  Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
   Ticket,
+  User,
   UserCheck,
   Wallet,
   X,
@@ -63,6 +66,8 @@ interface UserAccountMenuProps {
   walletBalance: number | null;
   freeSpins: number;
   personalDiscount: PersonalDiscount | null;
+  surfacePref: "light" | "dark" | "system";
+  onChangeSurfacePref: (next: "light" | "dark" | "system") => void;
   onUserUpdated: (nextUser: BlueArcUser) => void;
   onAccountSwitched: () => void;
   onNavigateWallet: () => void;
@@ -78,6 +83,8 @@ export function UserAccountMenu({
   walletBalance,
   freeSpins,
   personalDiscount,
+  surfacePref,
+  onChangeSurfacePref,
   onUserUpdated,
   onAccountSwitched,
   onNavigateWallet,
@@ -103,8 +110,6 @@ export function UserAccountMenu({
   const [switchBusy, setSwitchBusy] = useState(false);
   const [switchError, setSwitchError] = useState("");
 
-  const wrapRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     saveAccountToHistory(user);
     setSavedAccounts(readSavedAccounts());
@@ -112,22 +117,12 @@ export function UserAccountMenu({
     setEmail(user.email);
   }, [user]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onOutside = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onOutside);
-    return () => window.removeEventListener("mousedown", onOutside);
-  }, [menuOpen]);
-
   const strength = useMemo(() => {
     const s = getPasswordStrength(newPassword);
     const color = s.score < 30 ? "#ef4444" : s.score < 50 ? "#f59e0b" : s.score < 75 ? "#0ea5e9" : "#10b981";
     return { ...s, color };
   }, [newPassword]);
+
   const hasAdminAccess = isAdmin || user.email.trim().toLowerCase() === "kapomtong121@gmail.com";
   const shortName = user.displayName?.trim() || user.email.split("@")[0] || "สมาชิก";
   const initial = shortName.slice(0, 1).toUpperCase();
@@ -203,96 +198,120 @@ export function UserAccountMenu({
     }
   };
 
-  return (
-    <div className="user-account-wrap" ref={wrapRef}>
-      <button
-        type="button"
-        className="user-trigger-pill"
-        onClick={() => setMenuOpen((prev) => !prev)}
-        aria-expanded={menuOpen}
-      >
-        <span className="user-avatar-dot">{initial}</span>
-        <span className="user-trigger-text">
-          <strong>{shortName}</strong>
-          {personalDiscount && personalDiscount.percent > 0 && (
-            <span className="user-vip-mini">-{personalDiscount.percent}%</span>
-          )}
-        </span>
-        <ChevronDown size={14} className={menuOpen ? "user-chev-open" : ""} />
-      </button>
-
+  const portalOverlays = (
+    <>
       {menuOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setMenuOpen(false)}>
-          <div className="modal-card user-popup-card" role="menu" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3>บัญชีของฉัน</h3>
-              <button type="button" className="icon-button" onClick={() => setMenuOpen(false)} aria-label="ปิด">
-                <X size={18} />
+        <div className="rex-popover-backdrop" onClick={() => setMenuOpen(false)}>
+          <div className="rex-profile-card" role="menu" onClick={(e) => e.stopPropagation()}>
+            <div className="rex-user-box">
+              <div className="rex-avatar-circle">{initial}</div>
+              <div className="rex-user-meta">
+                <strong>{shortName}</strong>
+                <small>{user.email}</small>
+              </div>
+              {hasAdminAccess && <span className="rex-admin-tag">ADMIN</span>}
+            </div>
+
+            <button
+              type="button"
+              className="rex-wallet-card"
+              onClick={() => { setMenuOpen(false); onNavigateWallet(); }}
+            >
+              <span className="rex-card-icon purple"><Wallet size={18} /></span>
+              <span className="rex-card-copy">
+                <small>กระเป๋าเงินหลัก</small>
+                <strong>{walletBalance === null ? "…" : money(walletBalance)}</strong>
+              </span>
+              <ChevronRight size={16} className="rex-card-arrow" />
+            </button>
+
+            <button
+              type="button"
+              className="rex-perk-card"
+              onClick={() => openModal("perks")}
+            >
+              <span className="rex-card-icon green"><Sparkles size={18} /></span>
+              <span className="rex-card-copy">
+                <small>พอยต์ & สิทธิ์ส่วนลด</small>
+                <strong>
+                  {personalDiscount && personalDiscount.percent > 0
+                    ? `ลดทั้งร้าน ${personalDiscount.percent}% · สุ่มฟรี ${freeSpins}`
+                    : `สุ่มมินิเกมฟรี ${freeSpins} ครั้ง`}
+                </strong>
+              </span>
+              <ChevronRight size={16} className="rex-card-arrow" />
+            </button>
+
+            <div className="rex-menu-list">
+              <button type="button" className="rex-menu-item" onClick={() => openModal("settings", "profile")}>
+                <User size={16} />
+                <span>โปรไฟล์ & ตั้งค่าบัญชี</span>
+                <ChevronRight size={15} className="rex-item-arrow" />
+              </button>
+              <button type="button" className="rex-menu-item" onClick={() => openModal("settings", "password")}>
+                <KeyRound size={16} />
+                <span>เปลี่ยนรหัสผ่าน</span>
+                <ChevronRight size={15} className="rex-item-arrow" />
+              </button>
+              <button type="button" className="rex-menu-item" onClick={() => { setMenuOpen(false); onNavigateWallet(); }}>
+                <Ticket size={16} />
+                <span>เติมเงิน / ใส่โค้ดรางวัล</span>
+                <ChevronRight size={15} className="rex-item-arrow" />
+              </button>
+              <button type="button" className="rex-menu-item" onClick={() => { setMenuOpen(false); onNavigateOrders(); }}>
+                <PackageCheck size={16} />
+                <span>ประวัติคำสั่งซื้อ</span>
+                <ChevronRight size={15} className="rex-item-arrow" />
+              </button>
+              <button type="button" className="rex-menu-item" onClick={() => openModal("switch")}>
+                <ArrowLeftRight size={16} />
+                <span>สลับบัญชี</span>
+                <ChevronRight size={15} className="rex-item-arrow" />
+              </button>
+              {hasAdminAccess && (
+                <Link href="/admin" className="rex-menu-item is-admin" onClick={() => setMenuOpen(false)}>
+                  <ShieldCheck size={16} />
+                  <span>เข้าหน้าจัดการร้าน (แอดมิน)</span>
+                  <ChevronRight size={15} className="rex-item-arrow" />
+                </Link>
+              )}
+            </div>
+
+            <div className="rex-theme-segment" role="group" aria-label="โหมดสีเว็บ">
+              <button
+                type="button"
+                className={surfacePref === "light" ? "is-active" : ""}
+                onClick={() => onChangeSurfacePref("light")}
+                title="โหมดสว่าง"
+              >
+                <Sun size={15} />
+              </button>
+              <button
+                type="button"
+                className={surfacePref === "dark" ? "is-active" : ""}
+                onClick={() => onChangeSurfacePref("dark")}
+                title="โหมดมืด"
+              >
+                <Moon size={15} />
+              </button>
+              <button
+                type="button"
+                className={surfacePref === "system" ? "is-active" : ""}
+                onClick={() => onChangeSurfacePref("system")}
+                title="ตามระบบ"
+              >
+                <Monitor size={15} />
               </button>
             </div>
-          <div className="user-dropdown-head">
-            <div className="user-avatar-lg">{initial}</div>
-            <div className="user-head-info">
-              <strong>{user.displayName || shortName}</strong>
-              <small>{user.email}</small>
-              <div className="user-role-row">
-                <span className="user-role-chip">{hasAdminAccess ? "ผู้ดูแลร้าน" : "สมาชิก BlueArc"}</span>
-                {personalDiscount && personalDiscount.percent > 0 && (
-                  <span className="user-perk-chip">ลดทั้งร้าน {personalDiscount.percent}%</span>
-                )}
-              </div>
-            </div>
-          </div>
 
-          <div className="user-stats-grid">
-            <button type="button" className="user-stat-box" onClick={() => { setMenuOpen(false); onNavigateWallet(); }}>
-              <span><Wallet size={13} /> ยอดเงิน</span>
-              <strong>{walletBalance === null ? "…" : money(walletBalance)}</strong>
+            <button
+              type="button"
+              className="rex-logout-btn"
+              onClick={() => { setMenuOpen(false); void onSignOut(); }}
+            >
+              <LogOut size={16} />
+              <span>ออกจากระบบ</span>
             </button>
-            <button type="button" className="user-stat-box" onClick={() => { setMenuOpen(false); onNavigateMiniGames(); }}>
-              <span><Coins size={13} /> พอยต์ / สุ่มฟรี</span>
-              <strong>{freeSpins} สิทธิ์</strong>
-            </button>
-          </div>
-
-          <div className="user-menu-list">
-            <button type="button" className="user-menu-item" onClick={() => openModal("perks")}>
-              <BadgePercent size={16} />
-              <span>เช็คพอยต์ & สิทธิ์ส่วนลดของฉัน</span>
-              {personalDiscount && personalDiscount.percent > 0 && <em className="user-menu-badge">-{personalDiscount.percent}%</em>}
-            </button>
-            <button type="button" className="user-menu-item" onClick={() => openModal("settings", "profile")}>
-              <Settings size={16} />
-              <span>ตั้งค่าโปรไฟล์ & อีเมล</span>
-            </button>
-            <button type="button" className="user-menu-item" onClick={() => openModal("settings", "password")}>
-              <KeyRound size={16} />
-              <span>เปลี่ยนรหัสผ่าน</span>
-            </button>
-            <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); onNavigateWallet(); }}>
-              <Ticket size={16} />
-              <span>เติมเงิน / ใส่โค้ดรางวัล</span>
-            </button>
-            <button type="button" className="user-menu-item" onClick={() => { setMenuOpen(false); onNavigateOrders(); }}>
-              <PackageCheck size={16} />
-              <span>ประวัติคำสั่งซื้อ</span>
-            </button>
-            {hasAdminAccess && (
-              <Link href="/admin" className="user-menu-item user-menu-admin" onClick={() => setMenuOpen(false)}>
-                <ShieldCheck size={16} />
-                <span>เข้าหน้าจัดการร้าน (หลังบ้าน)</span>
-              </Link>
-            )}
-          </div>
-
-          <div className="user-menu-footer">
-            <button type="button" className="user-footer-btn" onClick={() => openModal("switch")}>
-              <ArrowLeftRight size={14} /> สลับบัญชี
-            </button>
-            <button type="button" className="user-footer-btn danger" onClick={() => { setMenuOpen(false); void onSignOut(); }}>
-              <LogOut size={14} /> ออกจากระบบ
-            </button>
-          </div>
           </div>
         </div>
       )}
@@ -502,6 +521,25 @@ export function UserAccountMenu({
           </div>
         </div>
       )}
+    </>
+  );
+
+  return (
+    <div className="user-account-wrap">
+      <button
+        type="button"
+        className="rex-avatar-trigger"
+        onClick={() => setMenuOpen((prev) => !prev)}
+        aria-expanded={menuOpen}
+        aria-label="เปิดเมนูบัญชีผู้ใช้"
+      >
+        <span className="rex-trigger-circle">{initial}</span>
+        {personalDiscount && personalDiscount.percent > 0 && (
+          <span className="user-vip-mini">-{personalDiscount.percent}%</span>
+        )}
+      </button>
+
+      {typeof document !== "undefined" ? createPortal(portalOverlays, document.body) : null}
     </div>
   );
 }
