@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDownLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy,
-  Flame, Gift, Headphones, Layers, LockKeyhole, Mail, Megaphone, Menu, MessageCircle, Minus, PackageCheck,
+  Dices, Flame, Gift, Headphones, Layers, LayoutGrid, LockKeyhole, Mail, Megaphone, Menu, MessageCircle, Minus, PackageCheck, TrendingUp,
   MessageSquareWarning, Plus, Search, Send, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Ticket, Users,
   Volume2, VolumeX, Wallet, X, Zap,
 } from "lucide-react";
@@ -814,7 +814,7 @@ export default function Home() {
             </div>
             <div className="reco-stat-card">
               <div className="reco-stat-left">
-                <span className="reco-stat-icon"><Layers size={15} /></span>
+                <span className="reco-stat-icon"><LayoutGrid size={15} /></span>
                 <span>หมวดหมู่</span>
               </div>
               <strong>{catalog.categories.length} <small>หมวด</small></strong>
@@ -828,7 +828,7 @@ export default function Home() {
             </div>
             <div className="reco-stat-card">
               <div className="reco-stat-left">
-                <span className="reco-stat-icon"><BadgeCheck size={15} /></span>
+                <span className="reco-stat-icon"><TrendingUp size={15} /></span>
                 <span>ขายแล้ว</span>
               </div>
               <strong>{storePulse.soldCount} <small>ชิ้น</small></strong>
@@ -961,7 +961,7 @@ export default function Home() {
                     <div className="product-art lavender">
                       <ProductArtwork productId={game.id} tone="lavender" size="card" imageUrl={game.prizes.find((p) => p.imageUrl)?.imageUrl || undefined} icon="🎁" />
                       {game.badge && <span className="product-badge">{game.badge}</span>}
-                      <span className="product-speed-pill"><Gift size={11} /> {game.prizes.length} รางวัล</span>
+                      <span className="product-speed-pill"><Dices size={11} /> {game.prizes.length} รางวัล</span>
                     </div>
                     <div className="product-info-top">
                       <span className="product-type">{miniGamesConfig.categoryName} <span className="type-dot">·</span> ลุ้นรางวัล</span>
@@ -995,13 +995,13 @@ export default function Home() {
         <section className="trust-row">
           <div><ShieldCheck size={20} /><span><b>อัปเดตสถานะจริง</b><small>เช็กความคืบหน้าและรับสินค้าได้ทันที</small></span></div>
           <div><Zap size={20} /><span><b>เติมเงิน & โค้ดไว</b><small>รองรับ TrueMoney Gift และโค้ดแจกรางวัล</small></span></div>
-          <div><CircleHelp size={20} /><span><b>มีแอดมินคอยช่วย</b><small>ติดขัดตรงไหนทักหาทีมงานได้ทันที</small></span></div>
+          <div><Headphones size={20} /><span><b>มีแอดมินคอยช่วย</b><small>ติดขัดตรงไหนทักหาทีมงานได้ทันที</small></span></div>
         </section>
       </>}
 
       {view === "wallet" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> กระเป๋าเงิน</div><div className="page-title-row"><div><span className="section-eyebrow">MY WALLET</span><h1>กระเป๋าเงินของฉัน</h1><p>เช็กยอดเงิน เติมซอง TrueMoney หรือกรอกโค้ดรับสิทธิ์ได้ที่นี่</p></div></div>
         {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อใช้งานกระเป๋าเงิน</h2><p>ยอดเงิน ประวัติการเติม และโค้ดรับสิทธิ์จะถูกเก็บไว้อย่างปลอดภัยในบัญชีของคุณ</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ / สมัครสมาชิก <ArrowRight size={15} /></button></div> : <>
-          <div className="wallet-hero-card"><div><span className="wallet-label"><Wallet size={15} /> ยอดเงินคงเหลือในกระเป๋า</span><div className="wallet-total">{accountLoading ? "กำลังโหลด…" : walletBalance === null ? "กำลังตรวจสอบยอด" : money(walletBalance)}</div><p>สิทธิ์สุ่มมินิเกมฟรีคงเหลือ: <b>{freeSpins} ครั้ง</b></p></div><div className="wallet-card-art"><span className="wallet-orbit orbit-a" /><span className="wallet-orbit orbit-b" /><span className="wallet-mark">{theme.brandName.slice(0, 2).toUpperCase()}</span><span className="wallet-card-label">{theme.brandName.toUpperCase()} · MEMBER WALLET</span></div></div>
+          <div className="wallet-hero-card"><div><span className="wallet-label"><Wallet size={15} /> ยอดเงินคงเหลือในกระเป๋า</span><div className="wallet-total">{accountLoading ? <span className="skeleton-box ba-skel-wallet" /> : walletBalance === null ? "กำลังตรวจสอบยอด" : money(walletBalance)}</div><p>สิทธิ์สุ่มมินิเกมฟรีคงเหลือ: <b>{freeSpins} ครั้ง</b></p></div><div className="wallet-card-art"><span className="wallet-orbit orbit-a" /><span className="wallet-orbit orbit-b" /><span className="wallet-mark">{theme.brandName.slice(0, 2).toUpperCase()}</span><span className="wallet-card-label">{theme.brandName.toUpperCase()} · MEMBER WALLET</span></div></div>
           <div className="wallet-columns">
             <div className="wallet-left-stack">
               <div className="form-panel"><div className="panel-title"><div><h2>เติมเงินผ่านซองของขวัญ TrueMoney</h2><p>วางลิงก์ซองอั่งเปาเพื่อเติมเงินเข้ากระเป๋า</p></div><span className="channel-icon"><Gift size={18} /></span></div><div className="channel-selector"><div className="channel-option selected"><span className="channel-dot tm-dot">T</span><span><b>ซองของขวัญ TrueMoney</b><small>ยอดเงินเข้ากระเป๋าทันทีหลังตรวจสอบซองสำเร็จ</small></span><span className="radio-mark" /></div></div><form onSubmit={submitGift}><label className="field-label">ลิงก์ซองของขวัญ TrueMoney<input required type="url" value={giftLink} onChange={(event) => setGiftLink(event.target.value)} placeholder="https://gift.truemoney.com/campaign/?v=..." autoComplete="url" /></label><button className="primary-button form-submit" type="submit" disabled={topupBusy}>{topupBusy ? "กำลังตรวจสอบซองของขวัญ…" : "ยืนยันการเติมเงิน"} <ArrowRight size={17} /></button></form><div className="warning-note"><ShieldCheck size={15} /><span>ลิงก์ซองจะถูกใช้เติมเงินเพียงครั้งเดียว ไม่มีการหักซ้ำ หากพบปัญหาติดต่อแอดมินได้ทันที</span></div>{topupMessage && <div className={`topup-result ${topupTone}`} role="status"><b>{topupTone === "success" ? "เติมเงินสำเร็จ" : topupTone === "error" ? "เติมเงินไม่สำเร็จ" : "กำลังตรวจสอบ"}</b><span>{topupMessage}</span></div>}</div>
@@ -1025,7 +1025,17 @@ export default function Home() {
 
       {view === "orders" && <section className="inner-page"><div className="breadcrumb">หน้าร้าน <span>/</span> คำสั่งซื้อของฉัน</div><div className="page-title-row"><div><span className="section-eyebrow">ORDER HISTORY</span><h1>รายการคำสั่งซื้อ</h1><p>ติดตามสถานะและดูรายละเอียดสินค้าที่คุณสั่งซื้อไว้</p></div></div>
         {!user ? <div className="auth-required-card"><LockKeyhole size={24} /><h2>เข้าสู่ระบบเพื่อดูคำสั่งซื้อ</h2><p>รายการสั่งซื้อทั้งหมดจะแสดงเฉพาะในบัญชีของคุณเท่านั้น</p><button className="primary-button" onClick={() => setLocation("/login")}>เข้าสู่ระบบ <ArrowRight size={15} /></button></div> : <div className="orders-panel"><div className="orders-toolbar"><div className="category-tabs"><button className={orderFilter === "all" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("all")}>ทั้งหมด ({orders.length})</button><button className={orderFilter === "processing" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("processing")}>กำลังจัดส่ง ({orders.filter((order) => !["completed", "failed", "cancelled", "refunded"].includes(order.status)).length})</button><button className={orderFilter === "completed" ? "category-chip selected" : "category-chip"} onClick={() => setOrderFilter("completed")}>ส่งมอบแล้ว ({orders.filter((order) => order.status === "completed").length})</button></div><button className="outline-button compact" onClick={refreshAccount}>อัปเดตสถานะ <ArrowDownLeft size={15} /></button></div>
-          {accountLoading ? <div className="empty-state"><b>กำลังโหลดคำสั่งซื้อ…</b></div> : accountError ? <div className="empty-state" role="alert"><CircleHelp size={23} /><b>โหลดคำสั่งซื้อไม่สำเร็จ</b><span>{accountError}</span><button className="outline-button" onClick={refreshAccount}>ลองอีกครั้ง</button></div> : displayedOrders.length === 0 ? <div className="empty-state"><PackageCheck size={23} /><b>ยังไม่มีรายการคำสั่งซื้อ</b><span>ลองเลือกซื้อสินค้าสักชิ้น แล้วมาติดตามออเดอร์ได้ที่นี่เลย</span></div> : <div className="order-table-wrap"><table className="order-table"><thead><tr><th>เลขออเดอร์</th><th>สินค้า</th><th>วันที่สั่งซื้อ</th><th>ยอดรวม</th><th>สถานะ</th><th /></tr></thead><tbody>{displayedOrders.map((order) => <tr key={order.id}><td><b>{order.orderNumber}</b><small>{order.paymentMethod || "BlueArc Wallet"}</small></td><td><OrderProductLabel order={order} /></td><td>{dateTime(order.createdAt)}</td><td><b>{money(order.total)}</b></td><td><span className={`status-chip ${order.status === "completed" ? "status-done" : "status-processing"}`}><span />{statusLabel(order.status)}</span></td><td><button className="text-link small-link" onClick={() => setSelectedOrder(order)}>ดูรายละเอียด</button></td></tr>)}</tbody></table></div>}
+          {accountLoading ? (
+            <div className="ba-orders-skeleton" aria-label="กำลังโหลดคำสั่งซื้อ">
+              {[0, 1, 2, 3].map((i) => (
+                <div className="ba-order-skel-row" key={i}>
+                  <div className="skeleton-box ba-skel-line w-35" />
+                  <div className="skeleton-box ba-skel-line w-40" />
+                  <div className="skeleton-box ba-skel-line w-20" />
+                </div>
+              ))}
+            </div>
+          ) : accountError ? <div className="empty-state" role="alert"><CircleHelp size={23} /><b>โหลดคำสั่งซื้อไม่สำเร็จ</b><span>{accountError}</span><button className="outline-button" onClick={refreshAccount}>ลองอีกครั้ง</button></div> : displayedOrders.length === 0 ? <div className="empty-state"><PackageCheck size={23} /><b>ยังไม่มีรายการคำสั่งซื้อ</b><span>ลองเลือกซื้อสินค้าสักชิ้น แล้วมาติดตามออเดอร์ได้ที่นี่เลย</span></div> : <div className="order-table-wrap"><table className="order-table"><thead><tr><th>เลขออเดอร์</th><th>สินค้า</th><th>วันที่สั่งซื้อ</th><th>ยอดรวม</th><th>สถานะ</th><th /></tr></thead><tbody>{displayedOrders.map((order) => <tr key={order.id}><td><b>{order.orderNumber}</b><small>{order.paymentMethod || "BlueArc Wallet"}</small></td><td><OrderProductLabel order={order} /></td><td>{dateTime(order.createdAt)}</td><td><b>{money(order.total)}</b></td><td><span className={`status-chip ${order.status === "completed" ? "status-done" : "status-processing"}`}><span />{statusLabel(order.status)}</span></td><td><button className="text-link small-link" onClick={() => setSelectedOrder(order)}>ดูรายละเอียด</button></td></tr>)}</tbody></table></div>}
         </div>}
       </section>}
     </main>

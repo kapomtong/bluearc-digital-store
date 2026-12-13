@@ -288,8 +288,22 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
         </button>
       </div>
 
+      {loading ? (
+        <div className="ba-admin-skeleton-wrap">
+          <div className="ba-admin-skel-grid">
+            {[0, 1].map((i) => (
+              <div className="ba-admin-skel-card" key={i}>
+                <div className="skeleton-box ba-skel-line w-60" />
+                <div className="skeleton-box ba-skel-row" />
+                <div className="skeleton-box ba-skel-line w-40" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {/* 1. VIP TIERS */}
-      {subTab === "vip" ? (
+      {!loading && subTab === "vip" ? (
         <section className="ba-panel-card space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -453,7 +467,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
       ) : null}
 
       {/* 2. FLASH SALE */}
-      {subTab === "flash" ? (
+      {!loading && subTab === "flash" ? (
         <section className="ba-panel-card space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -615,7 +629,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
       ) : null}
 
       {/* 3. REFERRAL */}
-      {subTab === "referral" ? (
+      {!loading && subTab === "referral" ? (
         <section className="ba-panel-card space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -691,7 +705,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
       ) : null}
 
       {/* 4. SUPPORT TICKETS */}
-      {subTab === "tickets" ? (
+      {!loading && subTab === "tickets" ? (
         <section className="ba-panel-card space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -817,7 +831,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
       ) : null}
 
       {/* 5. REVIEWS */}
-      {subTab === "reviews" ? (
+      {!loading && subTab === "reviews" ? (
         <section className="ba-panel-card space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>

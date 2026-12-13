@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import {
-  Activity, AlertCircle, Bot, Boxes, Check, ChevronDown, CircleDollarSign,
-  Gamepad2, Gift, LayoutDashboard, LifeBuoy, LoaderCircle, LockKeyhole,
-  LogIn, Package, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag,
-  ShoppingCart, Users, Wallet, X,
+  Activity, AlertCircle, BellRing, Bot, Boxes, Check, ChevronDown, CircleDollarSign,
+  Crown, Dices, Gamepad2, Gift, History, ImagePlus, LayoutDashboard, LifeBuoy,
+  LoaderCircle, LockKeyhole, LogIn, Package, PlugZap, RefreshCw, Search,
+  Settings2, ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal,
+  UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { ProductManager } from "@/components/admin/ProductManager";
 import { ImageCropper, type ImageCropperPreset, type ImageCropperResult } from "@/components/admin/ImageCropper";
@@ -21,19 +22,19 @@ type Section = "overview" | "assistant" | "growth" | "orders" | "products" | "st
 const nav: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "ภาพรวม", icon: LayoutDashboard },
   { id: "assistant", label: "ผู้ช่วย", icon: Bot },
-  { id: "growth", label: "โปรโมชัน & เคลม", icon: Sparkles },
-  { id: "orders", label: "คำสั่งซื้อ", icon: ShoppingCart },
-  { id: "products", label: "สินค้าและหมวดหมู่", icon: Package },
+  { id: "growth", label: "โปรโมชัน & เคลม", icon: Crown },
+  { id: "orders", label: "คำสั่งซื้อ", icon: ShoppingBag },
+  { id: "products", label: "สินค้าและหมวดหมู่", icon: Boxes },
   { id: "stock", label: "จัดการสต็อก", icon: Layers },
   { id: "wallet", label: "การเงิน & โค้ด", icon: Wallet },
-  { id: "notifications", label: "แจ้งเตือน", icon: Bell },
+  { id: "notifications", label: "แจ้งเตือน", icon: BellRing },
   { id: "theme", label: "ตกแต่งเว็บ & ธีม", icon: Palette },
-  { id: "mini-games", label: "มินิเกม", icon: Gift },
-  { id: "members", label: "ผู้ใช้ & ส่วนลด", icon: Users },
-  { id: "settings", label: "ตั้งค่าร้าน", icon: Settings2 },
-  { id: "media", label: "คลังภาพ", icon: Boxes },
-  { id: "audit", label: "ประวัติผู้ดูแล", icon: Activity },
-  { id: "integrations", label: "การเชื่อมต่อ", icon: LockKeyhole },
+  { id: "mini-games", label: "มินิเกม", icon: Dices },
+  { id: "members", label: "ผู้ใช้ & ส่วนลด", icon: UserCog },
+  { id: "settings", label: "ตั้งค่าร้าน", icon: SlidersHorizontal },
+  { id: "media", label: "คลังภาพ", icon: ImagePlus },
+  { id: "audit", label: "ประวัติผู้ดูแล", icon: History },
+  { id: "integrations", label: "การเชื่อมต่อ", icon: PlugZap },
 ];
 
 const money = (value: number | null | undefined) => `฿${Number(value ?? 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -133,12 +134,14 @@ export default function Admin() {
         (section === "orders" && orders.length > 0) ||
         (section === "members" && members.length > 0) ||
         (["theme", "settings", "media", "mini-games", "integrations"].includes(section) && settings !== null) ||
+        (section === "growth" && adminProducts.length > 0) ||
         (section === "stock" && settings !== null && adminProducts.length > 0) ||
         (section === "wallet" && settings !== null && topups.length > 0);
       if (!hasCachedForSection) setLoading(true);
       try {
         switch (section) {
           case "overview": setSummary(await bluearcApi.admin.summary()); break;
+          case "growth": setAdminProducts(await bluearcApi.admin.products()); break;
           case "orders": setOrders(await bluearcApi.admin.orders()); break;
           case "stock": {
             const [prods, sets] = await Promise.all([bluearcApi.admin.products(), bluearcApi.admin.settings()]);
@@ -200,7 +203,7 @@ export default function Admin() {
         {loading && <LoadingPanel />}
         {!loading && !loadError && section === "overview" && <Overview summary={summary} />}
         {section === "assistant" && <AiAssistantPanel onStoreMutated={refresh} notify={notify} />}
-        {section === "growth" && <GrowthAndSupportPanel products={products} />}
+        {!loading && section === "growth" && <GrowthAndSupportPanel products={adminProducts} />}
         {!loading && !loadError && section === "orders" && <OrdersPanel orders={filteredOrders} query={query} setQuery={setQuery} notify={notify} onUpdated={refresh} />}
         {section === "products" && <ProductManager notify={notify} />}
         {!loading && !loadError && section === "stock" && settings && <StockManagerPanel products={adminProducts} settings={settings} notify={notify} />}
@@ -230,7 +233,27 @@ function headingDescription(section: Section) {
 function Gate({ title, detail, action, busy = false }: { title: string; detail: string; action?: ReactNode; busy?: boolean }) {
   return <main className="ba-gate"><div className="ba-gate-card"><span className="ba-gate-icon">{busy ? <LoaderCircle size={24} className="ba-spin" /> : <ShieldCheck size={24} />}</span><span className="section-eyebrow">BLUEARC ADMIN</span><h1>{title}</h1><p>{detail}</p>{action}</div></main>;
 }
-function LoadingPanel() { return <div className="admin-card ba-loading"><LoaderCircle size={19} className="ba-spin" /><span>กำลังโหลดข้อมูลจากระบบ…</span></div>; }
+function LoadingPanel() {
+  return (
+    <div className="ba-admin-skeleton-wrap" aria-label="กำลังโหลดข้อมูล">
+      <div className="ba-admin-skel-grid">
+        {[0, 1, 2, 3].map((idx) => (
+          <div className="ba-admin-skel-card" key={idx}>
+            <div className="skeleton-box ba-skel-icon" />
+            <div className="skeleton-box ba-skel-line w-60" />
+            <div className="skeleton-box ba-skel-line w-40" />
+          </div>
+        ))}
+      </div>
+      <div className="ba-admin-skel-panel">
+        <div className="skeleton-box ba-skel-line w-35" />
+        <div className="skeleton-box ba-skel-row" />
+        <div className="skeleton-box ba-skel-row" />
+        <div className="skeleton-box ba-skel-row" />
+      </div>
+    </div>
+  );
+}
 function EmptyState({ title, detail }: { title: string; detail?: string }) { return <div className="ba-empty"><Boxes size={21} /><b>{title}</b>{detail && <span>{detail}</span>}</div>; }
 
 function Overview({ summary }: { summary: AdminSummary | null }) {
