@@ -498,25 +498,36 @@ function MiniGamesAdminPanel({ settings, onSaved, onError }: { settings: AdminSe
                   </button>
                 </div>
 
+                <div className="ba-mg-prize-cols" aria-hidden="true">
+                  <span>ชื่อรางวัล</span>
+                  <span>โอกาสออก (%)</span>
+                  <span>รูปภาพรางวัล (1:1)</span>
+                  <span>ข้อความหลังสุ่มได้</span>
+                  <span />
+                </div>
+
                 <div className="ba-mg-prize-list">
                   {game.prizes.map((prize) => (
                     <div className="ba-mg-prize-row ba-mg-prize-row-img" key={prize.id}>
                       <input
                         value={prize.label}
                         onChange={(e) => updatePrize(game.id, prize.id, { label: e.target.value })}
-                        placeholder="ชื่อรางวัล"
+                        placeholder="เช่น บัตรทรู 50 บาท หรือ เกลือ"
                         maxLength={100}
                       />
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="1"
-                        value={prize.chance}
-                        onChange={(e) => updatePrize(game.id, prize.id, { chance: Math.max(0, Number(e.target.value) || 0) })}
-                        placeholder="%"
-                        title="โอกาสออก (%)"
-                      />
+                      <div className="ba-suffix-input ba-percent-box">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="1"
+                          value={prize.chance}
+                          onChange={(e) => updatePrize(game.id, prize.id, { chance: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+                          placeholder="0"
+                          title="โอกาสออก (%)"
+                        />
+                        <span>%</span>
+                      </div>
                       <ImageUploadInput
                         compact
                         value={prize.imageUrl || ""}

@@ -462,10 +462,10 @@ export function FinanceAndCodesPanel({
   return (
     <div className="ba-extra-stack">
       <div className="ba-subtabs">
-        <button type="button" className={subTab === "truemoney" ? "ba-subtab active" : "ba-subtab"} onClick={() => setSubTab("truemoney")}>
+        <button type="button" className={subTab === "truemoney" ? "ba-subtab is-active" : "ba-subtab"} onClick={() => setSubTab("truemoney")}>
           <Wallet size={15} /> การเงิน & TrueMoney
         </button>
-        <button type="button" className={subTab === "codes" ? "ba-subtab active" : "ba-subtab"} onClick={() => setSubTab("codes")}>
+        <button type="button" className={subTab === "codes" ? "ba-subtab is-active" : "ba-subtab"} onClick={() => setSubTab("codes")}>
           <Ticket size={15} /> สร้างและจัดการโค้ด ({codes.length})
         </button>
       </div>
@@ -495,16 +495,19 @@ export function FinanceAndCodesPanel({
               </div>
               <Coins size={18} className="ba-blue-icon" />
             </div>
-            <form className="ba-inline-phone-form" onSubmit={(e) => void savePhone(e)}>
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="0XXXXXXXXX หรือ +66XXXXXXXXX"
-                maxLength={16}
-              />
+            <form className="ba-phone-card-form" onSubmit={(e) => void savePhone(e)}>
+              <div className="ba-phone-input-shell">
+                <span className="ba-phone-prefix">TH +66</span>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="08X-XXX-XXXX"
+                  maxLength={16}
+                />
+              </div>
               <button type="submit" className="game-settings-save" disabled={phoneBusy}>
-                {phoneBusy ? <LoaderCircle size={15} className="ba-spin" /> : <Check size={15} />} บันทึกเบอร์
+                {phoneBusy ? <LoaderCircle size={15} className="ba-spin" /> : <Check size={15} />} บันทึกเบอร์รับเงิน
               </button>
             </form>
           </section>
@@ -562,61 +565,101 @@ export function FinanceAndCodesPanel({
               <Ticket size={18} className="ba-blue-icon" />
             </div>
 
-            <form className="ba-code-form" onSubmit={(e) => void createCode(e)}>
-              <label>
-                <span>รหัสโค้ด</span>
-                <div className="ba-code-input-row">
-                  <input
-                    required
-                    value={codeStr}
-                    onChange={(e) => setCodeStr(e.target.value.toUpperCase())}
-                    placeholder="เช่น WELCOME50"
-                    maxLength={40}
-                  />
-                  <button type="button" className="admin-date-btn" onClick={generateRandomCode}>
-                    <Sparkles size={14} /> สุ่มโค้ด
+            <form className="ba-code-form-pro" onSubmit={(e) => void createCode(e)}>
+              <div className="ba-code-type-grid">
+                {([
+                  { id: "wallet_credit", title: "แจกเงินเข้ากระเป๋า", desc: "เติมเงินให้ลูกค้าทันที", icon: <Wallet size={16} /> },
+                  { id: "discount_percent", title: "โค้ดส่วนลด (%)", desc: "ลดเป็นเปอร์เซ็นต์ทั้งออเดอร์", icon: <Percent size={16} /> },
+                  { id: "discount_fixed", title: "โค้ดส่วนลด (บาท)", desc: "ลดราคาเป็นจำนวนเงิน", icon: <Coins size={16} /> },
+                  { id: "free_spin", title: "โค้ดสุ่มมินิเกมฟรี", desc: "เพิ่มสิทธิ์สุ่มฟรีให้ลูกค้า", icon: <Sparkles size={16} /> },
+                ] as const).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={codeType === t.id ? "ba-code-type-card is-selected" : "ba-code-type-card"}
+                    onClick={() => setCodeType(t.id)}
+                  >
+                    <span className="ba-code-type-icon">{t.icon}</span>
+                    <span>
+                      <b>{t.title}</b>
+                      <small>{t.desc}</small>
+                    </span>
                   </button>
+                ))}
+              </div>
+
+              <div className="ba-code-form">
+                <label className="ba-mg-full">
+                  <span>รหัสโค้ด</span>
+                  <div className="ba-code-input-row">
+                    <input
+                      required
+                      value={codeStr}
+                      onChange={(e) => setCodeStr(e.target.value.toUpperCase())}
+                      placeholder="พิมพ์รหัสโค้ด เช่น WELCOME50"
+                      maxLength={40}
+                    />
+                    <button type="button" className="ba-gen-code-btn" onClick={generateRandomCode}>
+                      <Sparkles size={14} /> สุ่มโค้ดอัตโนมัติ
+                    </button>
+                  </div>
+                </label>
+
+                <label>
+                  <span>{codeType === "discount_percent" ? "เปอร์เซ็นต์ส่วนลด" : codeType === "free_spin" ? "จำนวนครั้งที่สุ่มฟรี" : "จำนวนเงิน"}</span>
+                  <div className="ba-suffix-input">
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={codeType === "discount_percent" ? 100 : undefined}
+                      step={codeType === "free_spin" ? "1" : "0.01"}
+                      value={codeValue}
+                      onChange={(e) => setCodeValue(e.target.value)}
+                    />
+                    <span>{codeType === "discount_percent" ? "%" : codeType === "free_spin" ? "ครั้ง" : "บาท"}</span>
+                  </div>
+                </label>
+
+                <label>
+                  <span>จำกัดจำนวนคนใช้ทั้งหมด (0 = ไม่จำกัด)</span>
+                  <div className="ba-suffix-input">
+                    <input type="number" min={0} step="1" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} />
+                    <span>คน</span>
+                  </div>
+                </label>
+
+                <label>
+                  <span>จำกัดต่อ 1 บัญชี (0 = ไม่จำกัด)</span>
+                  <div className="ba-suffix-input">
+                    <input type="number" min={0} step="1" value={perUserLimit} onChange={(e) => setPerUserLimit(e.target.value)} />
+                    <span>ครั้ง</span>
+                  </div>
+                </label>
+
+                <label>
+                  <span>วันหมดอายุ (เว้นว่าง = ใช้ได้ตลอด)</span>
+                  <input type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+                </label>
+
+                <label className="ba-mg-full">
+                  <span>โน้ตช่วยจำ (ไม่บังคับ)</span>
+                  <input value={codeNote} onChange={(e) => setCodeNote(e.target.value)} placeholder="เช่น โค้ดต้อนรับสมาชิกใหม่" maxLength={140} />
+                </label>
+              </div>
+
+              <div className="ba-code-preview-ticket">
+                <div>
+                  <small>ตัวอย่างโค้ดที่จะสร้าง</small>
+                  <strong>{codeStr || "NEWCODE"}</strong>
                 </div>
-              </label>
-
-              <label>
-                <span>ประเภทโค้ด</span>
-                <select value={codeType} onChange={(e) => setCodeType(e.target.value as PromoCodeType)}>
-                  <option value="wallet_credit">โค้ดแจกเงินเข้า Wallet (บาท)</option>
-                  <option value="discount_percent">โค้ดส่วนลดสินค้า (%)</option>
-                  <option value="discount_fixed">โค้ดส่วนลดสินค้า (บาท)</option>
-                  <option value="free_spin">โค้ดสุ่มมินิเกมฟรี (จำนวนครั้ง)</option>
-                </select>
-              </label>
-
-              <label>
-                <span>{codeType === "discount_percent" ? "ส่วนลด (%)" : codeType === "free_spin" ? "จำนวนครั้งที่สุ่มฟรี" : "จำนวนเงิน (บาท)"}</span>
-                <input type="number" required min={1} step={codeType === "free_spin" ? "1" : "0.01"} value={codeValue} onChange={(e) => setCodeValue(e.target.value)} />
-              </label>
-
-              <label>
-                <span>ใช้ได้ทั้งหมดกี่คน (0 = ไม่จำกัด)</span>
-                <input type="number" min={0} step="1" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} />
-              </label>
-
-              <label>
-                <span>จำกัดต่อ 1 บัญชี (ครั้ง)</span>
-                <input type="number" min={0} step="1" value={perUserLimit} onChange={(e) => setPerUserLimit(e.target.value)} />
-              </label>
-
-              <label>
-                <span>วันหมดอายุ (ไม่ใส่ = ไม่มีวันหมดอายุ)</span>
-                <input type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
-              </label>
-
-              <label className="ba-mg-full">
-                <span>หมายเหตุ</span>
-                <input value={codeNote} onChange={(e) => setCodeNote(e.target.value)} placeholder="เช่น โค้ดต้อนรับสมาชิกใหม่" maxLength={140} />
-              </label>
-
-              <button type="submit" className="game-settings-save" disabled={codeBusy}>
-                {codeBusy ? <LoaderCircle size={15} className="ba-spin" /> : <Plus size={15} />} สร้างโค้ดเลย
-              </button>
+                <span>
+                  {codeTypeLabel[codeType]} · <b>{codeValue || "0"}{codeType === "discount_percent" ? "%" : codeType === "free_spin" ? " ครั้ง" : " บาท"}</b> · {Number(maxUses) === 0 ? "ไม่จำกัดคน" : `สูงสุด ${maxUses} คน`} · {Number(perUserLimit) === 0 ? "ใช้ซ้ำได้" : `${perUserLimit} ครั้ง/บัญชี`}
+                </span>
+                <button type="submit" className="game-settings-save" disabled={codeBusy}>
+                  {codeBusy ? <LoaderCircle size={15} className="ba-spin" /> : <Plus size={15} />} สร้างโค้ดนี้เลย
+                </button>
+              </div>
             </form>
           </section>
 
@@ -977,22 +1020,82 @@ export function ThemeStudioPanel({
           </label>
 
           <div className="ba-mg-full ba-field-stack">
-            <span>โลโก้ร้าน (ใส่ลิงก์หรืออัปโหลดภาพจากเครื่อง)</span>
+            <span>โลโก้ร้าน / ไอคอนแบรนด์ <em className="ba-ratio-badge">1:1 (512×512 หรือ 800×800 px)</em></span>
             <ImageUploadInput
               value={theme.logoUrl}
               onChange={(val) => setTheme({ ...theme, logoUrl: val })}
-              placeholder="วางลิงก์โลโก้ https://... หรือกดอัปโหลดจากเครื่อง"
-              maxWidth={400}
+              placeholder="วางลิงก์โลโก้ หรืออัปโหลดภาพ 1:1 จากเครื่อง"
+              maxWidth={800}
             />
           </div>
 
           <div className="ba-mg-full ba-field-stack">
-            <span>แบนเนอร์หน้าแรก (ใส่ลิงก์หรืออัปโหลดภาพจากเครื่อง)</span>
+            <span>ภาพสไลด์หน้าแรก (Banner Slider) <em className="ba-ratio-badge">4:1 (2000×500 px)</em></span>
             <ImageUploadInput
               value={theme.heroBannerUrl}
               onChange={(val) => setTheme({ ...theme, heroBannerUrl: val })}
-              placeholder="วางลิงก์แบนเนอร์ https://... หรือกดอัปโหลดจากเครื่อง"
-              maxWidth={1400}
+              placeholder="วางลิงก์แบนเนอร์ หรืออัปโหลดภาพ 4:1 จากเครื่อง"
+              maxWidth={2000}
+            />
+          </div>
+
+          <div className="ba-mg-full ba-field-stack">
+            <span>พื้นหลังหลัก / รายการประกาศ (Desktop) <em className="ba-ratio-badge">16:9 (1920×1080 หรือ 1280×720 px)</em></span>
+            <ImageUploadInput
+              value={theme.desktopBgUrl || ""}
+              onChange={(val) => setTheme({ ...theme, desktopBgUrl: val })}
+              placeholder="วางลิงก์หรืออัปโหลดภาพ 16:9 สำหรับหน้าจอคอม"
+              maxWidth={1920}
+            />
+          </div>
+
+          <div className="ba-field-stack">
+            <span>พื้นหลังหลัก (Tablet) <em className="ba-ratio-badge">3:4 (1024×1366 px)</em></span>
+            <ImageUploadInput
+              value={theme.tabletBgUrl || ""}
+              onChange={(val) => setTheme({ ...theme, tabletBgUrl: val })}
+              placeholder="ภาพแนวตั้ง 3:4 สำหรับแท็บเล็ต"
+              maxWidth={1024}
+            />
+          </div>
+
+          <div className="ba-field-stack">
+            <span>พื้นหลังหลัก (Mobile) <em className="ba-ratio-badge">9:16 (1080×1920 px)</em></span>
+            <ImageUploadInput
+              value={theme.mobileBgUrl || ""}
+              onChange={(val) => setTheme({ ...theme, mobileBgUrl: val })}
+              placeholder="ภาพแนวตั้ง 9:16 สำหรับมือถือ"
+              maxWidth={1080}
+            />
+          </div>
+
+          <div className="ba-field-stack">
+            <span>ประกาศด้านข้าง <em className="ba-ratio-badge">1:2 (500×1000 px)</em></span>
+            <ImageUploadInput
+              value={theme.sideBannerUrl || ""}
+              onChange={(val) => setTheme({ ...theme, sideBannerUrl: val })}
+              placeholder="ภาพแนวตั้ง 1:2"
+              maxWidth={500}
+            />
+          </div>
+
+          <div className="ba-field-stack">
+            <span>ภาพปุ่มช่วยเหลือ <em className="ba-ratio-badge">2:1 (1000×500 px)</em></span>
+            <ImageUploadInput
+              value={theme.helpBannerUrl || ""}
+              onChange={(val) => setTheme({ ...theme, helpBannerUrl: val })}
+              placeholder="ภาพแนวนอน 2:1"
+              maxWidth={1000}
+            />
+          </div>
+
+          <div className="ba-mg-full ba-field-stack">
+            <span>ภาพป๊อปอัปประกาศหน้าแรก <em className="ba-ratio-badge">1:1 (1000×1000 px)</em></span>
+            <ImageUploadInput
+              value={theme.popupBannerUrl || ""}
+              onChange={(val) => setTheme({ ...theme, popupBannerUrl: val })}
+              placeholder="ภาพป๊อปอัปประกาศ 1:1 (ถ้ามี)"
+              maxWidth={1000}
             />
           </div>
 

@@ -222,7 +222,14 @@ export function UserAccountMenu({
       </button>
 
       {menuOpen && (
-        <div className="user-dropdown-card" role="menu">
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setMenuOpen(false)}>
+          <div className="modal-card user-popup-card" role="menu" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>บัญชีของฉัน</h3>
+              <button type="button" className="icon-button" onClick={() => setMenuOpen(false)} aria-label="ปิด">
+                <X size={18} />
+              </button>
+            </div>
           <div className="user-dropdown-head">
             <div className="user-avatar-lg">{initial}</div>
             <div className="user-head-info">
@@ -285,6 +292,7 @@ export function UserAccountMenu({
             <button type="button" className="user-footer-btn danger" onClick={() => { setMenuOpen(false); void onSignOut(); }}>
               <LogOut size={14} /> ออกจากระบบ
             </button>
+          </div>
           </div>
         </div>
       )}

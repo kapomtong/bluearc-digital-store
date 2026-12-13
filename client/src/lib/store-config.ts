@@ -16,6 +16,12 @@ export interface StoreThemeConfig {
   heroTitle: string;
   heroSubtitle: string;
   heroBannerUrl: string;
+  desktopBgUrl?: string;
+  tabletBgUrl?: string;
+  mobileBgUrl?: string;
+  sideBannerUrl?: string;
+  helpBannerUrl?: string;
+  popupBannerUrl?: string;
   primaryColor: string;
   accentColor: string;
   surfaceMode: "light" | "dark";
@@ -73,6 +79,12 @@ export const defaultThemeConfig: StoreThemeConfig = {
   heroTitle: "เลือกสินค้า\nสั่งซื้ออย่างมั่นใจ",
   heroSubtitle: "เลือกช้อปสินค้าดิจิทัลได้ง่ายๆ เติมเงินเข้ากระเป๋าแล้วกดสั่งซื้อ รอรับสินค้าได้เลย",
   heroBannerUrl: "",
+  desktopBgUrl: "",
+  tabletBgUrl: "",
+  mobileBgUrl: "",
+  sideBannerUrl: "",
+  helpBannerUrl: "",
+  popupBannerUrl: "",
   primaryColor: "#0b5ca8",
   accentColor: "#168ce0",
   surfaceMode: "light",
@@ -126,6 +138,12 @@ export function parseStoreTheme(media: Record<string, unknown> | undefined): Sto
     heroTitle: str("heroTitle", defaultThemeConfig.heroTitle),
     heroSubtitle: str("heroSubtitle", defaultThemeConfig.heroSubtitle),
     heroBannerUrl: typeof obj.heroBannerUrl === "string" ? obj.heroBannerUrl : (typeof media?.hero_slider === "string" ? media.hero_slider : ""),
+    desktopBgUrl: typeof obj.desktopBgUrl === "string" ? obj.desktopBgUrl : "",
+    tabletBgUrl: typeof obj.tabletBgUrl === "string" ? obj.tabletBgUrl : "",
+    mobileBgUrl: typeof obj.mobileBgUrl === "string" ? obj.mobileBgUrl : "",
+    sideBannerUrl: typeof obj.sideBannerUrl === "string" ? obj.sideBannerUrl : "",
+    helpBannerUrl: typeof obj.helpBannerUrl === "string" ? obj.helpBannerUrl : "",
+    popupBannerUrl: typeof obj.popupBannerUrl === "string" ? obj.popupBannerUrl : "",
     primaryColor: color(str("primaryColor", defaultThemeConfig.primaryColor), defaultThemeConfig.primaryColor),
     accentColor: color(str("accentColor", defaultThemeConfig.accentColor), defaultThemeConfig.accentColor),
     surfaceMode: obj.surfaceMode === "dark" ? "dark" : "light",

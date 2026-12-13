@@ -192,10 +192,22 @@ export default function Home() {
     [miniGamesConfig],
   );
 
+  const [promoPopupOpen, setPromoPopupOpen] = useState(false);
+
+  useEffect(() => {
+    if (theme.popupBannerUrl && !window.sessionStorage.getItem("bluearc_popup_seen")) {
+      setPromoPopupOpen(true);
+      window.sessionStorage.setItem("bluearc_popup_seen", "1");
+    }
+  }, [theme.popupBannerUrl]);
+
   const themeVars = useMemo(() => ({
     "--primary": theme.primaryColor,
     "--ba-accent": theme.accentColor,
-  } as CSSProperties), [theme.primaryColor, theme.accentColor]);
+    ...(theme.desktopBgUrl ? { "--ba-bg-desktop": `url("${theme.desktopBgUrl}")` } : {}),
+    ...(theme.tabletBgUrl ? { "--ba-bg-tablet": `url("${theme.tabletBgUrl}")` } : {}),
+    ...(theme.mobileBgUrl ? { "--ba-bg-mobile": `url("${theme.mobileBgUrl}")` } : {}),
+  } as CSSProperties), [theme.primaryColor, theme.accentColor, theme.desktopBgUrl, theme.tabletBgUrl, theme.mobileBgUrl]);
 
   const products = useMemo<Product[]>(() => catalog.products.map((product) => ({
     ...product,
@@ -410,7 +422,7 @@ export default function Home() {
 
   const heroTitleLines = theme.heroTitle.split("\n");
 
-  return <div className={theme.surfaceMode === "dark" ? "store-app store-dark" : "store-app"} style={themeVars}>
+  return <div className={`${theme.surfaceMode === "dark" ? "store-app store-dark" : "store-app"}${(theme.desktopBgUrl || theme.tabletBgUrl || theme.mobileBgUrl) ? " has-custom-bg" : ""}`} style={themeVars}>
     <div className="topline">
       <span><Sparkles size={13} /> {theme.brandName} Digital Store</span>
       <span className="topline-message">{theme.toplineText}</span>
@@ -784,6 +796,20 @@ export default function Home() {
         </div>
       </motion.div>
     </div>}
+
+    {promoPopupOpen && theme.popupBannerUrl && (
+      <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPromoPopupOpen(false)}>
+        <div className="modal-card promo-popup-card" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-head">
+            <h3>ประกาศจากทางร้าน</h3>
+            <button type="button" className="icon-button" onClick={() => setPromoPopupOpen(false)} aria-label="ปิด">
+              <X size={18} />
+            </button>
+          </div>
+          <img src={theme.popupBannerUrl} alt="ประกาศจากทางร้าน" className="promo-popup-img-1x1" />
+        </div>
+      </div>
+    )}
 
     <OrderCheckoutModal product={checkoutProduct} initialQuantity={checkoutQty} walletBalance={walletBalance} isAuthenticated={Boolean(user)} personalDiscount={personalDiscount} onRequestLogin={() => setLocation("/login")} onRequestTopUp={() => { setCheckoutProduct(null); switchView("wallet"); }} onClose={() => setCheckoutProduct(null)} onOrderCreated={onOrderCreated} onViewOrders={() => switchView("orders")} />
 
