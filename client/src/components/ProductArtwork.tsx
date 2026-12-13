@@ -1,13 +1,14 @@
 import type { ProductTone } from "@/types/store";
 
 interface ProductArtworkProps {
-  productId: number;
+  productId: string | number;
   tone: ProductTone;
   size?: "card" | "detail" | "thumb";
   imageUrl?: string;
+  icon?: string;
 }
 
-export function ProductArtwork({ productId, tone, size = "card", imageUrl }: ProductArtworkProps) {
+export function ProductArtwork({ productId, tone, size = "card", imageUrl, icon }: ProductArtworkProps) {
   const renderIllustration = () => {
     switch (productId) {
       case 1:
@@ -116,7 +117,7 @@ export function ProductArtwork({ productId, tone, size = "card", imageUrl }: Pro
       <span className="artwork-ring ring-a" />
       <span className="artwork-ring ring-b" />
       <div className="artwork-inner">
-        {imageUrl ? <img className="artwork-custom-image" src={imageUrl} alt="" /> : renderIllustration()}
+        {imageUrl ? <img className="artwork-custom-image" src={imageUrl} alt="" /> : typeof productId === "string" ? <span className="artwork-generic-icon" aria-hidden="true">{icon || "◆"}</span> : renderIllustration()}
       </div>
     </div>
   );

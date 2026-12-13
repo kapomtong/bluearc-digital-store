@@ -1,0 +1,219 @@
+export type ApiErrorBody = { error?: string; code?: string; status?: string; message?: string; [key: string]: unknown };
+
+export class BlueArcApiError extends Error {
+  constructor(message: string, public status: number, public code?: string, public payload?: ApiErrorBody) {
+    super(message);
+    this.name = "BlueArcApiError";
+  }
+}
+
+export interface BlueArcUser {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+export interface BlueArcCategory {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+  bannerUrl?: string | null;
+  sortOrder: number;
+  isActive?: boolean;
+}
+
+export interface BlueArcProduct {
+  id: string;
+  sku: string;
+  title: string;
+  shortName: string;
+  type: string;
+  categoryId: string | null;
+  category: string;
+  price: number;
+  oldPrice?: number | null;
+  stock?: number | null;
+  stockMode: "tracked" | "unlimited";
+  imageUrl?: string | null;
+  tone: "mint" | "coral" | "amber" | "blue" | "lavender" | "sand";
+  icon: string;
+  badge?: string | null;
+  sold: string;
+  rating: string;
+  deliverySpeed: string;
+  description: string;
+  highlights: string[];
+  requiresUid: boolean;
+  uidLabel?: string | null;
+  serverLabel?: string | null;
+  productType: "digital" | "game_topup" | "wallet" | "angpao" | "mini_game";
+  isFeatured: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
+}
+
+export interface BlueArcOrderItem {
+  productId?: string | null;
+  title: string;
+  sku?: string;
+  quantity: number;
+  unitPrice: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BlueArcOrder {
+  id: string;
+  orderNumber: string;
+  status: "pending" | "paid" | "processing" | "completed" | "failed" | "cancelled" | "refunded" | string;
+  total: number;
+  paymentMethod?: string | null;
+  fulfillmentNote?: string | null;
+  createdAt: string;
+  items: BlueArcOrderItem[];
+  email?: string;
+  userId?: string;
+}
+
+export interface WalletLedgerEntry {
+  id: string;
+  direction: "credit" | "debit";
+  amount: number;
+  description: string;
+  referenceType: string;
+  referenceId: string;
+  createdAt: string;
+}
+
+export interface WalletView {
+  balance: number;
+  history: WalletLedgerEntry[];
+}
+
+export interface StoreCatalog {
+  categories: BlueArcCategory[];
+  products: BlueArcProduct[];
+  media: Record<string, string>;
+}
+
+export interface AdminSummary {
+  grossSales: number;
+  orders: number;
+  processingOrders: number;
+  walletCredits: number;
+  members: number;
+  activeProducts: number;
+  lowStock: number;
+  ordersRecent: number;
+}
+
+export interface AdminSettings {
+  truewalletPhone: string | null;
+  media: Record<string, string>;
+}
+
+export interface AdminMember {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  balance: number;
+  createdAt: string;
+}
+
+export interface AdminTopup {
+  id: string;
+  email: string | null;
+  status: "processing" | "success" | "error" | "unknown";
+  amount: number | null;
+  message: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  actorEmail: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+let csrfToken: string | null = null;
+
+async function readPayload<T>(response: Response): Promise<T> {
+  const payload = await response.json().catch(() => ({})) as ApiErrorBody;
+  if (!response.ok) {
+    const message = typeof payload.error === "string" ? payload.error : "ระบบไม่สามารถดำเนินการได้ กรุณาลองใหม่";
+    throw new BlueArcApiError(message, response.status, typeof payload.code === "string" ? payload.code : undefined, payload);
+  }
+  return payload as T;
+}
+
+async function getCsrfToken(force = false): Promise<string> {
+  if (!force && csrfToken) return csrfToken;
+  const response = await fetch("/api/bluearc/auth/csrf", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  const payload = await readPayload<{ csrfToken: string }>(response);
+  if (!payload.csrfToken) throw new BlueArcApiError("เริ่มต้นการตรวจสอบความปลอดภัยไม่สำเร็จ", 503);
+  csrfToken = payload.csrfToken;
+  return csrfToken;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body !== undefined && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    headers.set("X-CSRF-Token", await getCsrfToken());
+  }
+  const response = await fetch(`/api/bluearc${path}`, {
+    ...init,
+    method,
+    headers,
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (response.status === 403) csrfToken = null;
+  return readPayload<T>(response);
+}
+
+export const bluearcApi = {
+  getMe: () => request<{ user: BlueArcUser | null; isAdmin: boolean }>("/auth/me"),
+  signUp: (email: string, password: string, displayName: string) => request<{ user: BlueArcUser | null; confirmationRequired: boolean; message?: string }>("/auth/signup", { method: "POST", body: JSON.stringify({ email, password, displayName }) }),
+  signIn: (email: string, password: string) => request<{ user: BlueArcUser; isAdmin: boolean }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  signOut: async () => {
+    const result = await request<{ ok: boolean }>("/auth/logout", { method: "POST", body: "{}" });
+    csrfToken = null;
+    return result;
+  },
+  getCatalog: () => request<StoreCatalog>("/catalog"),
+  getWallet: () => request<WalletView>("/wallet"),
+  getOrders: () => request<BlueArcOrder[]>("/orders"),
+  checkout: (input: { productId: string; quantity: number; requestKey: string; targetAccount?: string; targetServer?: string }) => request<{ order: BlueArcOrder }>("/orders/checkout", { method: "POST", body: JSON.stringify(input) }),
+  topUpTrueMoney: (giftLink: string, requestKey: string) => request<{ status: "success" | "processing" | "unknown"; amount?: number; balance?: number; reused?: boolean; message?: string }>("/wallet/truewallet", { method: "POST", body: JSON.stringify({ giftLink, requestKey }) }),
+  admin: {
+    summary: () => request<AdminSummary>("/admin/summary"),
+    products: () => request<BlueArcProduct[]>("/admin/products"),
+    saveProduct: (product: Partial<BlueArcProduct> & Record<string, unknown>) => request<BlueArcProduct>("/admin/products", { method: "POST", body: JSON.stringify(product) }),
+    deleteProduct: (id: string) => request<{ deleted: boolean; archived: boolean; id: string }>(`/admin/products/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
+    categories: () => request<BlueArcCategory[]>("/admin/categories"),
+    saveCategory: (category: Partial<BlueArcCategory> & Record<string, unknown>) => request<BlueArcCategory>("/admin/categories", { method: "POST", body: JSON.stringify(category) }),
+    deleteCategory: (id: string) => request<{ deleted: boolean; id: string }>(`/admin/categories/${encodeURIComponent(id)}`, { method: "DELETE", body: "{}" }),
+    settings: () => request<AdminSettings>("/admin/settings"),
+    saveSettings: (settings: Partial<AdminSettings>) => request<AdminSettings>("/admin/settings", { method: "PUT", body: JSON.stringify(settings) }),
+    uploadAsset: (input: { slot: string; preset: string; dataUrl: string; dimensions: { width: number; height: number }; crop: Record<string, number> }) => request<{ asset: { slot: string; url: string; aspectRatio: string; width: number; height: number } }>("/admin/assets", { method: "POST", body: JSON.stringify(input) }),
+    orders: () => request<BlueArcOrder[]>("/admin/orders"),
+    updateOrder: (id: string, status: string, fulfillmentNote: string) => request<{ id: string; status: string }>(`/admin/orders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, fulfillmentNote }) }),
+    members: () => request<AdminMember[]>("/admin/members"),
+    topups: () => request<AdminTopup[]>("/admin/topups"),
+    reconcileTopup: (id: string, resolution: "success" | "error", amount: number | null, note: string) => request<{ status: string; amount?: number; id?: string }>(`/admin/topups/${encodeURIComponent(id)}/reconcile`, { method: "PATCH", body: JSON.stringify({ resolution, amount, note }) }),
+    audit: () => request<AdminAuditEntry[]>("/admin/audit"),
+  },
+};

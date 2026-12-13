@@ -3,48 +3,37 @@ export type View = "store" | "game-topup" | "wallet" | "mini-games" | "orders";
 export type ProductTone = "mint" | "coral" | "amber" | "blue" | "lavender" | "sand";
 
 export interface Product {
-  id: number;
+  id: string;
+  sku: string;
   title: string;
   shortName: string;
   type: string;
   category: string;
+  categoryId: string | null;
   price: number;
-  oldPrice?: number;
-  stock?: number;
+  oldPrice?: number | null;
+  stock?: number | null;
+  stockMode: "tracked" | "unlimited";
   discountPercent?: number;
-  imageUrl?: string;
+  imageUrl?: string | null;
   tone: ProductTone;
   icon: string;
-  badge?: string;
+  badge?: string | null;
   sold: string;
   rating: string;
   deliverySpeed: string;
   description: string;
   highlights: string[];
   requiresUid: boolean;
-  uidLabel?: string;
-  serverLabel?: string;
+  uidLabel?: string | null;
+  serverLabel?: string | null;
+  productType: "digital" | "game_topup" | "wallet" | "angpao" | "mini_game";
+  isFeatured: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export interface CartItem {
   product: Product;
   quantity: number;
-}
-
-export type OrderStatus = "preparing" | "delivering" | "completed";
-
-export interface OrderRecord {
-  id: string;
-  productId: number;
-  productTitle: string;
-  productTone: ProductTone;
-  productIcon: string;
-  quantity: number;
-  date: string;
-  amount: number;
-  status: OrderStatus;
-  paymentMethod: string;
-  targetAccount: string;
-  digitalCode?: string;
-  note: string;
 }

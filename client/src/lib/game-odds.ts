@@ -1,4 +1,4 @@
-import type { MiniGameSettings } from "./demo-store";
+import type { MiniGameSettings } from "./arcade-settings";
 
 export type ChestOutcome =
   | { kind: "cash"; amount: number }

@@ -29,6 +29,7 @@ export function vercelApiHandler(req: Request, res: Response) {
     route === "health" ||
     route === "platform/config.js" ||
     route === "oauth/callback" ||
+    /^bluearc(?:\/[A-Za-z0-9._~,-]+)*$/.test(route) ||
     ALLOWED_TRPC_PATH.test(route)
   );
 

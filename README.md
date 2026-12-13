@@ -1,27 +1,26 @@
 # BlueArc Digital Store
 
-ร้านค้าดิจิทัล BlueArc ภาษาไทย ต้นแบบ React 19 + Vite พร้อม Express/tRPC API สำหรับการพัฒนาต่อ
+ร้านค้าดิจิทัลภาษาไทย ใช้ React 19 + Vite, Express/tRPC และ Supabase Auth/Database/Storage สำหรับข้อมูล BlueArc ใน schema แยก `bluearc` หน้าร้านและหลังบ้านอ่านข้อมูลจริงจาก API; หากยังไม่มีข้อมูลจะแสดงสถานะว่าง ไม่แสดงรายการตัวอย่าง
 
 ## พัฒนาและตรวจสอบ
 
 - `pnpm install --frozen-lockfile`: ติดตั้ง dependencies ตาม lockfile
-- `pnpm dev`: development server; ใช้ `PORT` (ค่าเริ่มต้น 3000)
-- `pnpm build` / `pnpm start`: build และรัน Express server สำหรับ production แบบปกติ
-- `pnpm build:static`: build เฉพาะ frontend ไปที่ `dist/public`
-- `pnpm check` / `pnpm test`: ตรวจ TypeScript และ tests
+- `pnpm dev`: development server (พอร์ตเริ่มต้น 3000)
+- `pnpm check`, `pnpm test`, `pnpm build`: ตรวจ TypeScript, ทดสอบ และ build ทั้ง client/server
+- คัดลอก `.env.example` เป็น `.env` สำหรับ local development แล้วกรอกค่าในเครื่องอย่างปลอดภัย ห้าม commit `.env`
+
+## Supabase และ secrets
+
+ตั้งค่าตัวแปรฝั่ง server ตาม `.env.example`: `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `BLUEARC_ADMIN_EMAIL` และ `TRUEMONEY_GIFT_API_KEY`; `SUPABASE_URL` เป็น endpoint สาธารณะของโปรเจกต์นี้และไม่ใช่ credential คีย์ secret/service role และ TrueMoney ต้องอยู่ฝั่ง server เท่านั้น ห้ามใช้ prefix `VITE_` กับ secrets
+
+บัญชี Admin ต้องตรงกับ `BLUEARC_ADMIN_EMAIL` และยืนยันอีเมลใน Supabase Auth แล้ว ฐานข้อมูล BlueArc อยู่ใน schema `bluearc`; migrations ไม่แก้ตาราง `public` ของแอปอื่น ส่วน RPC ใน `public` ใช้ prefix `bluearc_` และจำกัดการเรียกให้ trusted server role
+
+## TrueMoney และ fulfillment
+
+การเติม Wallet ใช้ endpoint และ body ที่กำหนดไว้ใน server adapter เท่านั้น ระบบไม่ทดสอบ API กับซองจริงโดยอัตโนมัติ และจะเพิ่มเครดิตเมื่อ provider ยืนยันสำเร็จพร้อมบันทึก ledger เท่านั้น ผลกำกวมจะไม่ retry provider หรือแสดงเครดิตสำเร็จ
+
+การเติมเกมอัตโนมัติยังปิดอยู่เพราะยังไม่มี provider; มินิเกมเป็นความบันเทิง local-only และไม่เปลี่ยนยอด Wallet การส่งมอบสินค้าดิจิทัลต้องได้รับการยืนยันโดยผู้ดูแล จึงไม่แสดงว่าจัดส่งสำเร็จจาก browser
 
 ## Deploy บน Vercel
 
-1. Import repository `kapomtong/bluearc-digital-store` ใน Vercel โดยใช้ repository root เป็น Root Directory
-2. ปล่อยให้ Vercel ใช้ `vercel.json`: ติดตั้งด้วย `pnpm install --frozen-lockfile`, build ด้วย `pnpm build:static`, และเผยแพร่ `dist/public`
-3. `api/index.ts` เป็น Node.js Function กลางสำหรับ `/api/*`; rewrites ใน `vercel.json` ส่ง API มาที่ function และส่ง route ของ SPA เช่น `/admin` กลับ `index.html`
-4. เพิ่ม environment variables ใน Vercel Project Settings เท่านั้น ห้าม commit `.env` หรือใส่ค่าลับไว้ในตัวแปร `VITE_*`
-
-### ข้อกำหนดและสถานะ integration
-
-- หน้าเว็บและ checkout/เติมเงิน/มินิเกมเป็น DEMO; ไม่มีการชำระเงินจริงหรือเรียกผู้ให้บริการ
-- runtime login ที่มีอยู่ใช้ Manus OAuth และตารางผู้ใช้ MySQL ของ starter ไม่ใช่ Supabase; หากต้องการเปิด login ให้ตั้งค่าที่เกี่ยวข้องอย่างปลอดภัยใน Vercel (`MANUS_PROJECT_ID`, `MANUS_OAUTH_PORTAL_URL`, `MANUS_OAUTH_API_URL`, `MANUS_JWT_SECRET` และ `DATABASE_URL` สำหรับ MySQL) รวมถึง `OWNER_OPEN_ID` หากต้องการกำหนดผู้ดูแล
-- migrations ของ Supabase ใน `supabase/migrations/` เป็น schema เตรียมไว้และปิด API access ตามเจตนา; ยังไม่มี runtime CRUD ของร้านค้าที่เชื่อม Supabase จึงอย่าตั้ง `DATABASE_URL` เป็น Supabase PostgreSQL URL
-- `MANUS_API_KEY` เป็น server-only secret; ตั้งเฉพาะเมื่อเปิดใช้ฟังก์ชันที่ต้องใช้ และห้ามใส่ใน frontend
-
-ดูรายละเอียดการตั้งค่าและขอบเขตข้อมูลได้ที่ `INTEGRATION_GUIDE.md` และ `BACKUP_README.md`.
+โปรเจกต์เตรียม `vercel.json` และ `api/index.ts` ให้ Vercel ได้ เจ้าของโปรเจกต์เป็นผู้ import repository, ตั้ง environment variables ใน Vercel Project Settings และ deploy เอง ห้ามใส่ secrets ใน Git หรือ bundle ฝั่ง client; งานนี้ไม่ได้ deploy หรือ publish เว็บไซต์

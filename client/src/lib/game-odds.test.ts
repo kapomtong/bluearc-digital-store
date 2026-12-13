@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cashOutChest, createChestBoard, pickWeightedIndex, rollCoinResult, rollRpsResult } from "./game-odds";
-import { defaultMiniGameSettings } from "./demo-store";
+import { defaultMiniGameSettings } from "./arcade-settings";
 
 describe("configurable mini-game odds", () => {
   it("selects only outcomes with positive weight and respects weighted boundaries", () => {

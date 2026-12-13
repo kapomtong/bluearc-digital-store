@@ -1,36 +1,36 @@
 # BlueArc Digital Store — สถาปัตยกรรมและแนวทางออกแบบ
 
 ## ผลิตภัณฑ์และระบบ
-BlueArc เป็นร้านค้าดิจิทัลร้านเดียวสำหรับลูกค้าชาวไทย ใช้ React 19 + Vite ฝั่ง client และ Express/tRPC จาก starter template มีหน้าร้านที่ `/` และหน้า Admin ที่ `/admin` งานนี้ต่อยอด storefront/Admin เดิม ไม่มีการ clone branding หรือ artwork ของบริการอื่น
+BlueArc เป็นร้านค้าดิจิทัลไทย ใช้ React 19 + Vite และ Express/tRPC เดิมใน project ที่ `/home/ubuntu/bluearc`; `/` เป็นหน้าร้านและ `/admin` เป็นหลังบ้าน ปัจจุบันพอร์ต Preview คือ 3000, Vercel API ใช้ `api/index.ts` rewrite และผู้ใช้เป็นผู้จัดการการ deploy เอง
 
-หน้าเว็บทำงานเป็น **browser-local DEMO** สำหรับรายการสินค้าและหมวดหมู่ ค่า odds ของมินิเกมสี่ชนิด และการปรับแก้จากหน้า Admin ใช้ `localStorage` (`bluearc-demo-store-v1`) ผ่าน `client/src/lib/demo-store.ts`; หน้า Admin และหน้าร้านอ่าน/เขียน state รูปภาพที่อัปโหลดจะถูกย่อเป็น WebP data URL ก่อนเก็บใน browser ผู้ใช้อุปกรณ์อื่นจะไม่เห็นข้อมูลชุดเดียวกัน
+หน้าตาเดิมเป็น Digital-commerce editorial แนว gaming-tech ใช้ midnight navy `#091529`, ขาว, ice blue `#EAF6FF` และ arc cyan `#33C9FF`; คง navigation rail ใน Admin, product cards และ motion feedback แต่ให้ข้อความ/สถานะจริงไม่ใช้ DEMO badge หรือข้อมูลจำลอง
 
-ไฟล์หลัก:
-- `client/src/pages/Home.tsx`: storefront, cart, stock check, checkout flow, sample wallet และการอ่าน local demo catalog/settings
-- `client/src/pages/Admin.tsx`: dashboard DEMO พร้อม section จัดการสินค้าและ odds
-- `client/src/components/admin/ProductManager.tsx`: เพิ่ม/แก้ไข/ลบสินค้าและหมวดหมู่ กำหนดราคา ส่วนลด stock และภาพ
-- `client/src/components/admin/MiniGameSettingsPanel.tsx`: ตั้งโอกาสและช่วงเครดิตรางวัลของมินิเกม ตรวจผลรวมเปอร์เซ็นต์ก่อนบันทึก
-- `client/src/components/MiniGamesSection.tsx`: UI/animation ของวงล้อ เหรียญ หีบ 9 ใบ และเป่ายิ้งฉุบ
-- `client/src/lib/game-odds.ts`: การสุ่มแบบ weighted และ state rule สำหรับผลหีบ พร้อม tests ใน `game-odds.test.ts`
-- `client/src/components/OrderCheckoutModal.tsx`: checkout และการจัดส่ง DEMO; จำกัดความสูง dialog ตาม viewport และเลื่อนเนื้อหาภายใน
-- `client/src/index.css`: visual system และ responsive styles สำหรับ storefront, Admin, checkout และมินิเกม
-- `public/manus-routes.json`: manifest ของ route
+## Data architecture
+- Supabase project `uoqlgwdkuqfkkgaqfqqy` ใช้ schema แยก `bluearc`; schema นี้มี categories, products, orders, order_items และ wallet_ledger ที่ว่างก่อนงานนี้
+- `SUPABASE_URL` เป็น public endpoint ที่ใช้ค่าเริ่มต้น `https://uoqlgwdkuqfkkgaqfqqy.supabase.co`; หากกำหนด override ฝั่ง server จะตรวจ HTTPS และ host ให้ตรงโปรเจกต์นี้ก่อนใช้ credentials เพื่อป้องกันเรียก project อื่น
+- ตาราง BlueArc คงปิด direct Data API access; migration เพิ่มตาราง `customer_profiles`, `wallet_accounts`, `truemoney_topups`, `store_settings`, `media_assets` และ `admin_audit` พร้อม `SECURITY DEFINER` RPC ใน `public` ที่ชื่อขึ้นต้น `bluearc_` และอนุญาตเฉพาะ `service_role`
+- Server ตรวจ Supabase Auth user token ผ่าน Auth API ก่อนเรียก RPC; ทุก RPC ที่รับ `user_id` ใช้ค่าจาก user ที่ server ยืนยันแล้ว ไม่เชื่อค่าจาก request body
+- `bluearc.checkout` ล็อกสินค้า/บัญชี Wallet และทำ debit ledger, order insert, stock decrement ใน transaction เดียว ใช้ request idempotency key; fulfillment สถานะ processing จน Admin/provider เปลี่ยนเป็น completed
+- TrueMoney Gift ทำงาน server-side: unique hash ของ gift link ป้องกันเครดิตซ้ำ; response success ที่ยืนยันแล้วเก็บจำนวนเงินเป็น pending credit record ก่อนเรียก RPC idempotent เพื่อ credit Wallet/ledger; หาก RPC ล้มเหลว retry เฉพาะ RPC ภายในได้; provider error แสดง sanitized `message`; timeout/unknown ไม่เรียกซ้ำและไม่ให้เครดิตจน Admin ตรวจ provider แล้ว reconcile พร้อม audit
+- API Key ของ TrueMoney (`TRUEMONEY_GIFT_API_KEY`) กับ Supabase secret/service-role key เก็บใน protected WebDev/Vercel environment เท่านั้น; public/publishable key ใช้เฉพาะ Supabase Auth API, ไม่มี service key ใน bundle
+- Supabase Storage bucket `bluearc-media` ใช้ภาพสาธารณะที่ครอปแล้วเท่านั้น; server route ที่ตรวจ Admin เป็นผู้รับไฟล์/บันทึก object; database เก็บ URL และ crop metadata
+- Auth session ใช้ HttpOnly access/refresh cookies, CSRF double-submit token สำหรับ mutation; secure cookie สำหรับ HTTPS Preview/production และ local HTTP แยกตาม forwarded origin
 
-## ฐานข้อมูลและความปลอดภัย
-Supabase เป็นฐานข้อมูลเป้าหมายของระบบจริงและมี schema/migrations แยกสำหรับ BlueArc อยู่ใน `supabase/migrations/` แต่ **โค้ดหน้าเว็บใน milestone นี้ยังไม่มี runtime CRUD/auth ที่เชื่อม Supabase**; ห้ามอ้างว่าการแก้ Admin ถูกบันทึกลงฐานข้อมูล การจัดการสินค้าและ odds อยู่ใน browser-localStorage เท่านั้น
+## โครงสร้างส่วนที่เพิ่ม
+- `server/bluearc/supabase.ts`: REST/Auth/RPC transport, cookie session และ user/Admin checks
+- `server/bluearc/routes.ts`: `/api/bluearc/*` endpoints สำหรับ catalog, auth, wallet/top-up, checkout, Admin และ image upload
+- `client/src/lib/bluearc-api.ts`: fetch wrapper + CSRF handling; client ไม่เชื่อม database โดยตรง
+- `client/src/components/admin/ImageCropper.tsx`: canvas crop/move/zoom และ resize ตาม presets
+- `supabase/migrations/`: additive functions/tables; local migration ต้อง match schema ที่ apply จริงใน Supabase
+- `api/index.ts`: allowlist rewrite routes สำหรับ `/api/bluearc/*` โดยคง health, OAuth และ tRPC
 
-โปรเจกต์ Supabase ยังต้องมี authentication, server-side authorization, RLS ที่ตรวจสิทธิ์จริง, secret management, transaction/ledger และ audit log ก่อนใช้งาน customer, wallet หรือ order data ห้ามเปิดเผย service-role key ใน bundle ของ browser. TrueMoney Gift/อั่งเปา และผู้ให้บริการเติมเกมยังเป็น integration placeholders จนกว่าเจ้าของจะส่งเอกสารและ credentials ที่ถูกต้อง
+## ขอบเขตที่ยังต้องมีผู้ให้บริการ
+- มีเอกสารเฉพาะ TrueMoney Gift ตาม endpoint/body ที่เจ้าของให้มา; ห้ามสมมติ API อื่น
+- ไม่มี provider เติมเกม, PromptPay/ชำระสินค้า หรือ digital-code inventory ให้ปิดตัวเลือกเหล่านั้นและไม่สร้างรายการสำเร็จปลอม
+- มินิเกมคง animation ได้ แต่การให้เครดิต Wallet จริงต้องรอ RNG/ledger backend และนโยบายเครดิตที่ชัดเจน; ห้าม mint ยอดจาก browser state
 
-ออเดอร์, wallet, ประวัติ, dashboard และโบนัสเป็นข้อมูล DEMO ไม่มีการรับ/ส่งเงินจริงหรือส่งคำสั่งไป provider. ห้ามเดา endpoint, credentials, fee, callback signature หรือ payload.
-
-## แนวทางออกแบบ
-- **แนวทาง:** Digital-commerce editorial ที่แทรกความสนุกแบบ gaming-tech อย่างพอดี
-- **หลักการ:** ความชัดเจนก่อนลูกเล่น; ข้อมูลสินค้าอ่านเร็ว; DEMO ต้องแยกจากสถานะจริง; ปุ่มสำคัญกดง่ายบนมือถือ
-- **สี:** Midnight navy สื่อความน่าเชื่อถือ; ขาวช่วยให้อ่านราคา; ice-blue/cyan สื่อการโต้ตอบโดยไม่บอกว่าชำระเงินจริง
-- **เลย์เอาต์:** หน้าร้านมี hero และแถบสินค้าแบบ responsive; Admin ใช้ navigation rail และ canvas ที่แยกแต่ละส่วน; มือถือเรียงลำดับเนื้อหาเป็นแนวตั้ง
-- **องค์ประกอบเด่น:** capsule DEMO สีน้ำเงิน, เส้น cyan บางรอบ panel และตรา BA แบบวงโคจร
-- **ปฏิสัมพันธ์/แอนิเมชัน:** ปุ่มต้องมีผลทางสายตาและ feedback ชัด ใช้ transition สั้น; อนิเมชันเกมสร้างความลุ้นแต่ไม่เปลี่ยนข้อมูลเงินจริง และควรเคารพ reduced-motion
-- **Typography:** system sans-serif สำหรับภาษาไทย หัวข้อหนา label อ่านง่าย ใช้ monospace เฉพาะรหัสตัวอย่าง
-- **เสียงแบรนด์:** เป็นมิตร โปร่งใส กระชับ และไม่ยืนยันการจ่ายเงินจริง; ตัวอย่าง “เกมโปรด เติมได้ในไม่กี่คลิก” และ “ข้อมูลนี้บันทึกไว้ใน DEMO บนเบราว์เซอร์นี้”
-- **แก่นแบรนด์:** ร้านดิจิทัลที่สั่งง่ายและบอกขอบเขตชัด; บุคลิกชัดเจน รวดเร็ว ไว้ใจได้
-- **สีเอกลักษณ์:** Arc cyan `#33C9FF` คู่กับ midnight navy `#091529` และ ice blue `#EAF6FF`
+## ความปลอดภัยและทดสอบ
+- ไม่ query/แก้ตาราง `public` ของระบบอื่น และไม่ seed สินค้าตัวอย่าง
+- Auth, user scope, Admin allowlist, CSRF, idempotency, database transaction, storage upload validation และ provider timeout เป็น server-owned
+- การทดสอบ unit/integration ใช้ mocked provider และไม่สร้างธุรกรรมจริง; remote migration เป็น additive DDL เท่านั้น
+- ตรวจ `pnpm check`, `pnpm test`, `pnpm build` และ HTTP route validation; no deploy/publish

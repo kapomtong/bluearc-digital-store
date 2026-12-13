@@ -5,6 +5,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
+import { registerBlueArcRoutes } from "../bluearc/routes";
 
 /**
  * Creates the API-only Express application shared by the local server and Vercel.
@@ -13,7 +14,7 @@ import { publicPlatformScript } from "./publicConfig";
  */
 export function createApp() {
   const app = express();
-  const bodyLimit = process.env.VERCEL ? "4mb" : "50mb";
+  const bodyLimit = process.env.VERCEL ? "4mb" : "8mb";
 
   app.use(express.json({ limit: bodyLimit }));
   app.use(express.urlencoded({ limit: bodyLimit, extended: true }));
@@ -24,6 +25,7 @@ export function createApp() {
   });
 
   registerOAuthRoutes(app);
+  registerBlueArcRoutes(app);
   app.use(
     "/api/trpc",
     createExpressMiddleware({

@@ -1,107 +1,302 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import {
-  Activity, ArrowDownToLine, ArrowLeft, ArrowUpRight, Bell, Boxes, Check, ChevronDown,
-  CircleDollarSign, Clock3, Gamepad2, Gift, LayoutDashboard, LifeBuoy, ListFilter,
-  LockKeyhole, MoreHorizontal, Package, Search, Settings2, ShieldCheck, ShoppingBag,
+  Activity, AlertCircle, Boxes, Check, ChevronDown, CircleDollarSign,
+  Gamepad2, Gift, LayoutDashboard, LifeBuoy, LoaderCircle, LockKeyhole,
+  LogIn, Package, RefreshCw, Search, Settings2, ShieldCheck, ShoppingBag,
   ShoppingCart, Users, Wallet, X,
 } from "lucide-react";
 import { ProductManager } from "@/components/admin/ProductManager";
-import { MiniGameSettingsPanel } from "@/components/admin/MiniGameSettingsPanel";
-import { loadDemoStore, saveDemoStore, type DemoStoreState } from "@/lib/demo-store";
+import { ImageCropper, type ImageCropperPreset, type ImageCropperResult } from "@/components/admin/ImageCropper";
+import { bluearcApi, type AdminAuditEntry, type AdminMember, type AdminSettings, type AdminSummary, type AdminTopup, type BlueArcOrder } from "@/lib/bluearc-api";
 
-type Section = "overview" | "orders" | "products" | "wallet" | "game-topup" | "mini-games" | "members" | "integrations" | "audit";
-const nav: { id: Section; label: string; icon: typeof LayoutDashboard; count?: string }[] = [
+type Section = "overview" | "orders" | "products" | "wallet" | "members" | "settings" | "media" | "audit" | "integrations" | "game-topup" | "mini-games";
+const nav: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "ภาพรวม", icon: LayoutDashboard },
-  { id: "orders", label: "คำสั่งซื้อ", icon: ShoppingCart, count: "8" },
-  { id: "products", label: "สินค้าและสต็อก", icon: Package },
-  { id: "wallet", label: "Wallet / เติมเงิน", icon: Wallet, count: "3" },
+  { id: "orders", label: "คำสั่งซื้อ", icon: ShoppingCart },
+  { id: "products", label: "สินค้าและหมวดหมู่", icon: Package },
+  { id: "wallet", label: "Wallet / เติมเงิน", icon: Wallet },
+  { id: "members", label: "สมาชิก", icon: Users },
+  { id: "settings", label: "ตั้งค่าร้าน", icon: Settings2 },
+  { id: "media", label: "คลังภาพ", icon: Boxes },
+  { id: "audit", label: "ประวัติผู้ดูแล", icon: Activity },
+  { id: "integrations", label: "การเชื่อมต่อ", icon: LockKeyhole },
   { id: "game-topup", label: "เติมเกม", icon: Gamepad2 },
   { id: "mini-games", label: "มินิเกม", icon: Gift },
-  { id: "members", label: "สมาชิก", icon: Users },
-  { id: "integrations", label: "การเชื่อมต่อ", icon: Settings2 },
-  { id: "audit", label: "ประวัติผู้ดูแล", icon: Activity },
-];
-const orderRows = [
-  ["BA-261212-0042", "natcha.p", "Mobile Legends Diamonds", "฿49.00", "กำลังจัดส่ง", "processing"],
-  ["BA-261212-0041", "wut_88", "Steam Wallet Code", "฿100.00", "รอตรวจสอบ", "pending"],
-  ["BA-261212-0040", "mild_s", "Free Fire Diamonds", "฿35.00", "สำเร็จ (DEMO)", "done"],
-  ["BA-261212-0039", "tony.g", "Roblox Digital Credit", "฿149.00", "สำเร็จ (DEMO)", "done"],
 ];
 
+const money = (value: number | null | undefined) => `฿${Number(value ?? 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const dateTime = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
+};
+const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง";
+const orderStatusLabel: Record<string, string> = { pending: "รอดำเนินการ", paid: "ชำระแล้ว", processing: "กำลังดำเนินการ", completed: "เสร็จสิ้น", failed: "ไม่สำเร็จ", cancelled: "ยกเลิก", refunded: "คืนเงินแล้ว" };
+const topupStatusLabel: Record<string, string> = { processing: "กำลังตรวจสอบ", success: "ยืนยันสำเร็จ", error: "ไม่สำเร็จ", unknown: "ยังไม่ทราบผล" };
+const editableOrderStatus = (status: string) => ["processing", "completed", "failed", "cancelled"].includes(status) ? status : "processing";
+
 function AdminBrand() {
-  return <span className="admin-brand"><span className="brand-symbol"><span /></span><span>Blue<span>Arc</span></span></span>;
+  return <span className="admin-brand"><span className="brand-symbol"><span /></span><span>Blue<span className="brand-blue">Arc</span></span></span>;
 }
-function DemoTag() { return <span className="admin-demo-tag"><i /> DEMO MODE</span>; }
 
 export default function Admin() {
   const [section, setSection] = useState<Section>("overview");
-  const [notice, setNotice] = useState("");
-  const [query, setQuery] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
-  const [store, setStore] = useState(loadDemoStore);
+  const [query, setQuery] = useState("");
+  const [auth, setAuth] = useState<"checking" | "ready" | "unauthenticated" | "denied" | "error">("checking");
+  const [userName, setUserName] = useState("");
+  const [summary, setSummary] = useState<AdminSummary | null>(null);
+  const [orders, setOrders] = useState<BlueArcOrder[]>([]);
+  const [topups, setTopups] = useState<AdminTopup[]>([]);
+  const [members, setMembers] = useState<AdminMember[]>([]);
+  const [audit, setAudit] = useState<AdminAuditEntry[]>([]);
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [reloadVersion, setReloadVersion] = useState(0);
   const activeLabel = nav.find((item) => item.id === section)?.label ?? "ภาพรวม";
-  const notify = (message: string) => setNotice(message);
-  const updateStore = (next: DemoStoreState) => {
-    setStore(next);
+  const notify = (text: string, error = false) => setNotice({ text, error });
+  const retryAuth = async () => {
+    setAuth("checking");
     try {
-      saveDemoStore(next);
-    } catch {
-      notify("เบราว์เซอร์จัดเก็บข้อมูลไม่สำเร็จ — พื้นที่ localStorage อาจเต็ม");
-    }
+      const { user, isAdmin } = await bluearcApi.getMe();
+      if (!user) setAuth("unauthenticated");
+      else if (!isAdmin) setAuth("denied");
+      else { setUserName(user.displayName || user.email); setAuth("ready"); }
+    } catch { setAuth("error"); }
   };
 
-  return <div className="admin-app">
+  useEffect(() => {
+    let cancelled = false;
+    setAuth("checking");
+    bluearcApi.getMe().then(({ user, isAdmin }) => {
+      if (cancelled) return;
+      if (!user) { setAuth("unauthenticated"); return; }
+      if (!isAdmin) { setAuth("denied"); return; }
+      setUserName(user.displayName || user.email);
+      setAuth("ready");
+    }).catch(() => { if (!cancelled) setAuth("error"); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (auth !== "ready") return;
+    let cancelled = false;
+    const load = async () => {
+      setLoadError("");
+      if (["products", "game-topup", "mini-games"].includes(section)) { setLoading(false); return; }
+      setLoading(true);
+      try {
+        switch (section) {
+          case "overview": setSummary(await bluearcApi.admin.summary()); break;
+          case "orders": setOrders(await bluearcApi.admin.orders()); break;
+          case "wallet": setTopups(await bluearcApi.admin.topups()); break;
+          case "members": setMembers(await bluearcApi.admin.members()); break;
+          case "settings":
+          case "media":
+          case "integrations": setSettings(await bluearcApi.admin.settings()); break;
+          case "audit": setAudit(await bluearcApi.admin.audit()); break;
+        }
+      } catch (cause) {
+        if (!cancelled) setLoadError(errorMessage(cause));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [auth, section, reloadVersion]);
+
+  const filteredOrders = useMemo(() => orders.filter((order) => `${order.orderNumber} ${order.email ?? ""} ${order.items.map((item) => item.title).join(" ")} ${order.status}`.toLowerCase().includes(query.toLowerCase())), [orders, query]);
+  const filteredTopups = useMemo(() => topups.filter((item) => `${item.email ?? ""} ${item.status} ${item.message ?? ""} ${item.id}`.toLowerCase().includes(query.toLowerCase())), [topups, query]);
+  const filteredMembers = useMemo(() => members.filter((member) => `${member.email} ${member.displayName ?? ""} ${member.userId}`.toLowerCase().includes(query.toLowerCase())), [members, query]);
+  const filteredAudit = useMemo(() => audit.filter((entry) => `${entry.actorEmail ?? ""} ${entry.action} ${entry.entityType} ${entry.entityId ?? ""}`.toLowerCase().includes(query.toLowerCase())), [audit, query]);
+  const refresh = () => setReloadVersion((current) => current + 1);
+
+  if (auth === "checking") return <Gate title="กำลังตรวจสอบสิทธิ์" detail="กำลังยืนยันบัญชีและสิทธิ์ผู้ดูแลกับระบบ" busy />;
+  if (auth === "unauthenticated") return <Gate title="กรุณาเข้าสู่ระบบ" detail="ต้องเข้าสู่ระบบก่อนจึงจะเปิดหลังบ้านได้" action={<Link href="/" className="admin-export-btn"><LogIn size={15} /> กลับหน้าร้านเพื่อเข้าสู่ระบบ</Link>} />;
+  if (auth === "denied") return <Gate title="ไม่มีสิทธิ์เข้าถึง" detail="บัญชีนี้ไม่ได้รับอนุญาตให้ใช้งานหลังบ้าน การอนุญาตถูกตรวจสอบจากเซิร์ฟเวอร์" />;
+  if (auth === "error") return <Gate title="ตรวจสอบบัญชีไม่สำเร็จ" detail="ไม่สามารถยืนยันตัวตนกับระบบได้ จึงยังไม่โหลดข้อมูลผู้ดูแล" action={<button className="admin-export-btn" onClick={() => void retryAuth()}><RefreshCw size={14} /> ลองอีกครั้ง</button>} />;
+
+  return <div className="admin-app admin-runtime">
     <aside className={`admin-sidebar ${mobileNav ? "admin-sidebar-open" : ""}`}>
-      <div className="admin-sidebar-brand"><Link href="/" className="admin-brand-link"><AdminBrand /></Link><button className="admin-close-nav" onClick={() => setMobileNav(false)}><X size={18} /></button></div>
-      <div className="store-switcher"><span className="store-switcher-icon">BA</span><span><b>BlueArc Store</b><small>bluearc.demo</small></span><ChevronDown size={14} /></div>
+      <div className="admin-sidebar-brand"><Link href="/" className="admin-brand-link"><AdminBrand /></Link><button className="admin-close-nav" onClick={() => setMobileNav(false)} aria-label="ปิดเมนู"><X size={18} /></button></div>
+      <div className="store-switcher"><span className="store-switcher-icon">BA</span><span><b>BlueArc Store</b><small>ระบบจัดการร้าน</small></span><ChevronDown size={14} /></div>
       <span className="sidebar-section-label">เมนูหลัก</span>
-      <nav className="admin-nav">{nav.map(({ id, label, icon: Icon, count }) => <button key={id} className={section === id ? "admin-nav-item active" : "admin-nav-item"} onClick={() => { setSection(id); setMobileNav(false); setNotice(""); }}><Icon size={17} /><span>{label}</span>{count && <span className="nav-count">{count}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><button className="admin-nav-item" onClick={() => notify("ศูนย์ช่วยเหลือเป็นตัวอย่าง") }><LifeBuoy size={17} /><span>ศูนย์ช่วยเหลือ</span></button><div className="admin-user-card"><span className="user-avatar">P</span><span><b>คุณ Poom</b><small>ผู้ดูแลร้าน · DEMO</small></span><MoreHorizontal size={17} /></div></div>
+      <nav className="admin-nav">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={`admin-nav-item ${section === id ? "active" : ""}`} onClick={() => { setSection(id); setMobileNav(false); setNotice(null); setQuery(""); }}><Icon size={17} /><span>{label}</span>{id === "mini-games" && <span className="nav-count">ปิด</span>}</button>)}</nav>
+      <div className="sidebar-bottom"><Link href="/" className="admin-nav-item"><LifeBuoy size={17} /><span>กลับหน้าร้าน</span></Link><div className="admin-user-card"><span className="user-avatar">{userName.slice(0, 1).toUpperCase() || "A"}</span><span><b>{userName || "ผู้ดูแล"}</b><small>ผู้ดูแลระบบ</small></span><ShieldCheck size={16} /></div></div>
     </aside>
     {mobileNav && <button className="admin-nav-scrim" aria-label="ปิดเมนู" onClick={() => setMobileNav(false)} />}
     <main className="admin-main">
-      <header className="admin-topbar"><div className="admin-top-left"><button className="admin-mobile-menu" onClick={() => setMobileNav(true)}><span className="sr-only">เมนู</span><LayoutDashboard size={19} /></button><span className="admin-breadcrumb">หลังบ้าน <span>/</span> {activeLabel}</span><DemoTag /></div><div className="admin-top-right"><button className="admin-icon-action" onClick={() => notify("ไม่มีการแจ้งเตือนใหม่ใน DEMO")} aria-label="การแจ้งเตือน"><Bell size={18} /><i /></button><span className="top-divider" /><span className="admin-top-avatar">P</span><span className="admin-top-user">Poom <ChevronDown size={14} /></span></div></header>
+      <header className="admin-topbar"><div className="admin-top-left"><button className="admin-mobile-menu" onClick={() => setMobileNav(true)} aria-label="เปิดเมนู"><LayoutDashboard size={19} /></button><span className="admin-breadcrumb">หลังบ้าน <span>/</span> {activeLabel}</span><span className="ba-auth-pill"><i /> เชื่อมต่อบัญชีผู้ดูแลแล้ว</span></div><div className="admin-top-right"><span className="top-divider" /><span className="admin-top-avatar">{userName.slice(0, 1).toUpperCase() || "A"}</span><span className="admin-top-user">{userName}</span></div></header>
       <div className="admin-content">
-        {notice && <div className="admin-toast"><Check size={16} />{notice}<button onClick={() => setNotice("")} aria-label="ปิด"><X size={15} /></button></div>}
-        <div className="admin-page-heading"><div><span className="section-eyebrow">BLUEARC BACK OFFICE</span><h1>{activeLabel}</h1><p>{section === "overview" ? "สรุปภาพรวมร้านค้าและรายการล่าสุด" : `จัดการ${activeLabel}ในระบบตัวอย่าง`}</p></div><div className="admin-heading-actions"><button className="admin-date-btn" onClick={() => notify("กำลังแสดงข้อมูล 7 วันที่ผ่านมา (DEMO)")}><Clock3 size={15} /> 7 วันที่ผ่านมา <ChevronDown size={14} /></button><button className="admin-export-btn" onClick={() => notify("การส่งออกถูกปิดในโหมด DEMO")}><ArrowDownToLine size={15} /> ส่งออก</button></div></div>
-
-        {section === "overview" && <>
-          <div className="admin-demo-banner"><span className="demo-banner-icon"><ShieldCheck size={17} /></span><span><b>ข้อมูลตัวอย่างสำหรับสาธิต</b><small>ตัวเลขและสถานะทั้งหมดเป็น DEMO ไม่มีการชำระเงินจริงหรือเชื่อมต่อ API</small></span><button onClick={() => notify("ข้อมูลนี้ไม่ได้มาจากธุรกรรมจริง")}>เรียนรู้เพิ่มเติม <ArrowUpRight size={14} /></button></div>
-          <div className="kpi-grid"><Kpi icon={<CircleDollarSign size={19} />} label="ยอดขายรวม" value="฿24,580" change="+12.8%" tone="blue" note="เทียบช่วงก่อนหน้า · DEMO" /><Kpi icon={<ShoppingBag size={19} />} label="คำสั่งซื้อ" value="184" change="+8.4%" tone="purple" note="รายการตัวอย่าง" /><Kpi icon={<Wallet size={19} />} label="ยอดเติม Wallet" value="฿8,250" change="3 รอตรวจ" tone="mint" note="ตัวอย่างเท่านั้น" /><Kpi icon={<Users size={19} />} label="สมาชิกทั้งหมด" value="1,284" change="+28" tone="orange" note="บัญชีจำลอง" /></div>
-          <div className="admin-dashboard-grid"><section className="admin-card sales-card"><div className="admin-card-heading"><div><h2>ภาพรวมยอดขาย</h2><p>แนวโน้ม 7 วันล่าสุด · ข้อมูล DEMO</p></div><button className="dots-button" onClick={() => notify("ตัวเลือกกราฟ (DEMO)")}><MoreHorizontal size={18} /></button></div><div className="sales-summary"><strong>฿24,580</strong><span className="positive-change">↑ 12.8%</span></div><div className="chart-area"><div className="chart-y-labels"><span>8k</span><span>6k</span><span>4k</span><span>2k</span><span>0</span></div><div className="chart-grid"><i /><i /><i /><i /><div className="bar-set">{[42, 58, 46, 74, 54, 88, 67].map((height, index) => <div className="bar-column" key={index}><span style={{ height: `${height}%` }} /><small>{["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."][index]}</small></div>)}</div></div></div></section>
-            <section className="admin-card quick-card"><div className="admin-card-heading"><div><h2>งานที่ต้องดูแล</h2><p>รายการที่ต้องดำเนินการต่อ</p></div><span className="attention-dot" /></div><button className="task-row" onClick={() => setSection("orders")}><span className="task-icon task-yellow"><ShoppingCart size={17} /></span><span><b>ออเดอร์รอจัดส่ง</b><small>มี 8 รายการรอดำเนินการ</small></span><strong>08</strong><ArrowUpRight size={15} /></button><button className="task-row" onClick={() => setSection("wallet")}><span className="task-icon task-purple"><Wallet size={17} /></span><span><b>คำขอเติมเงิน</b><small>ตัวอย่าง 3 รายการรอตรวจ</small></span><strong>03</strong><ArrowUpRight size={15} /></button><button className="task-row" onClick={() => setSection("products")}><span className="task-icon task-red"><Boxes size={17} /></span><span><b>สินค้าใกล้หมด</b><small>2 สินค้าสต็อกต่ำ (DEMO)</small></span><strong>02</strong><ArrowUpRight size={15} /></button><button className="task-row" onClick={() => setSection("game-topup")}><span className="task-icon task-blue"><Gamepad2 size={17} /></span><span><b>งานเติมเกมค้าง</b><small>API ยังไม่เชื่อมต่อ</small></span><strong>—</strong><ArrowUpRight size={15} /></button></section></div>
-          <section className="admin-card recent-orders-card"><div className="admin-card-heading"><div><h2>คำสั่งซื้อล่าสุด</h2><p>ติดตามรายการล่าสุดในร้าน</p></div><button className="admin-view-all" onClick={() => setSection("orders")}>ดูทั้งหมด <ArrowUpRight size={14} /></button></div><OrderTable rows={orderRows.slice(0, 3)} notify={notify} /></section>
-          <div className="admin-lower-grid"><section className="admin-card stock-card"><div className="admin-card-heading"><div><h2>สินค้าใกล้หมด</h2><p>รายการตัวอย่างในคลังสินค้า</p></div><button className="dots-button" onClick={() => setSection("products")}><ArrowUpRight size={16} /></button></div>{[["Steam Wallet Code", "8 ชิ้น", 22], ["Free Fire Diamonds", "12 ชิ้น", 45], ["Mobile Legends Diamonds", "36 ชิ้น", 78]].map(([name, stock, value]) => <div className="stock-row" key={name as string}><span><b>{name}</b><small>คงเหลือ {stock}</small></span><div className="stock-bar"><i style={{ width: `${value}%` }} /></div></div>)}</section><section className="admin-card integration-card"><div className="admin-card-heading"><div><h2>สถานะการเชื่อมต่อ</h2><p>ช่องทางและ API ที่ตั้งค่าไว้</p></div><button className="dots-button" onClick={() => setSection("integrations")}><ArrowUpRight size={16} /></button></div><div className="integration-row"><span className="integration-mark tm-mark">T</span><span><b>TrueMoney Gift</b><small>ยังไม่เชื่อมต่อ</small></span><span className="integration-state">ปิด</span></div><div className="integration-row"><span className="integration-mark game-mark"><Gamepad2 size={16} /></span><span><b>Game top-up API</b><small>รอข้อมูลจากผู้ให้บริการ</small></span><span className="integration-state">ปิด</span></div><div className="integration-foot"><LockKeyhole size={14} /> Secret จะเก็บฝั่งเซิร์ฟเวอร์เท่านั้น</div></section></div>
-        </>}
-
-        {section === "orders" && <section className="admin-card table-page-card"><div className="table-controls"><label className="admin-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ค้นหาเลขออเดอร์หรือสมาชิก..." /></label><button className="admin-date-btn" onClick={() => notify("ตัวกรองสถานะ (DEMO)")}><ListFilter size={15} /> สถานะทั้งหมด <ChevronDown size={14} /></button></div><OrderTable rows={orderRows.filter((row) => row.join(" ").toLowerCase().includes(query.toLowerCase()))} notify={notify} /></section>}
-	        {section === "products" && <>
-          <div className="admin-local-demo-note"><ShieldCheck size={16} /><span><b>ข้อมูล DEMO ในเบราว์เซอร์นี้เท่านั้น</b> การแก้ไขสินค้าและสต๊อกจะบันทึกใน localStorage ของอุปกรณ์นี้ ยังไม่ซิงก์ Supabase หรืออุปกรณ์อื่น</span></div>
-          <ProductManager store={store} onChange={updateStore} notify={notify} />
-        </>}
-        {section === "wallet" && <div className="admin-two-col"><section className="admin-card"><div className="admin-card-heading"><div><h2>คำขอเติมเงิน</h2><p>ตรวจสอบและจัดการสถานะตัวอย่าง</p></div><span className="pending-count">3 รายการ</span></div><div className="topup-admin-list">{[["TP-240612-018", "natcha.p", "TrueMoney Gift · DEMO", "฿300.00"], ["TP-240612-016", "wut_88", "TrueMoney Gift · DEMO", "฿150.00"], ["TP-240611-104", "mild_s", "ตัวอย่าง", "฿500.00"]].map(([id, user, channel, amount]) => <div className="topup-admin-item" key={id}><span className="history-icon"><Gift size={16} /></span><span><b>{id} · {user}</b><small>{channel}</small></span><strong>{amount}</strong><span className="status-chip status-processing"><span />รอตรวจ</span><button className="outline-button tiny" onClick={() => notify("การอนุมัติถูกปิดใน DEMO — Wallet ไม่เปลี่ยน")}>ตรวจสอบ</button></div>)}</div></section><section className="admin-card"><div className="admin-card-heading"><div><h2>สรุป Wallet (DEMO)</h2><p>ตัวเลขตัวอย่างเท่านั้น</p></div></div><div className="wallet-admin-number">฿8,250</div><p className="muted-copy">ยอดเติมเงินจำลองใน 7 วันที่ผ่านมา</p><div className="wallet-mini-stat"><span>รายการปรับยอด</span><b>0 · DEMO</b></div><div className="wallet-mini-stat"><span>การคืนเงิน</span><b>฿0.00</b></div><button className="admin-export-btn full-width" onClick={() => notify("Ledger จะเชื่อม Supabase หลังตั้งค่า RLS")}>ดู Ledger DEMO <ArrowUpRight size={14} /></button></section></div>}
-        {section === "game-topup" && <section className="admin-card integration-detail-card"><div className="integration-detail-icon"><Gamepad2 size={23} /></div><div><h2>Game top-up API</h2><p>ระบบจะยังไม่ส่งคำสั่งเติมจนกว่าจะได้รับเอกสาร API และกำหนดค่าอย่างปลอดภัย</p><div className="integration-checks"><span><i /> ยังไม่มี API key</span><span><i /> ยังไม่มีแพ็กเกจจากผู้ให้บริการ</span><span><i /> โหมดตัวอย่างเท่านั้น</span></div><button className="admin-export-btn" onClick={() => notify("เชื่อม API ภายหลังเมื่อได้รับเอกสารจากเจ้าของร้าน")}>ดูคู่มือการเชื่อมต่อ <ArrowUpRight size={14} /></button></div><DemoTag /></section>}
-	        {section === "mini-games" && <>
-          <div className="admin-local-demo-note"><ShieldCheck size={16} /><span><b>การตั้งค่า DEMO ในเบราว์เซอร์นี้เท่านั้น</b> เปอร์เซ็นต์มีผลกับเกมที่เปิดบนอุปกรณ์นี้เท่านั้น ยังไม่ซิงก์ Supabase และไม่ใช่ผลสุ่มฝั่งเซิร์ฟเวอร์</span></div>
-          <MiniGameSettingsPanel settings={store.miniGameSettings} onSave={(miniGameSettings) => updateStore({ ...store, miniGameSettings })} notify={notify} />
-        </>}
-        {section === "members" && <section className="admin-card table-page-card"><div className="table-controls"><label className="admin-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ค้นหาสมาชิก..." /></label><button className="admin-date-btn" onClick={() => notify("ตัวกรองสมาชิก (DEMO)")}><ListFilter size={15} /> ตัวกรอง</button></div><div className="member-list">{[["P", "poom43025", "สมาชิก", "฿1,250", "12 ธ.ค. 2026"], ["N", "natcha.p", "สมาชิก", "฿460", "12 ธ.ค. 2026"], ["W", "wut_88", "ตัวแทน", "฿2,180", "11 ธ.ค. 2026"], ["M", "mild_s", "สมาชิก", "฿850", "10 ธ.ค. 2026"]].filter((row) => row.join(" ").toLowerCase().includes(query.toLowerCase())).map(([initial, user, role, balance, date]) => <div className="member-row" key={user}><span className="user-avatar">{initial}</span><span><b>{user}</b><small>เข้าร่วม {date}</small></span><span className="member-role">{role}</span><strong>{balance}</strong><button className="dots-button" onClick={() => notify("จัดการสมาชิกเป็น DEMO — ไม่มีการเปลี่ยนยอดจริง")}><MoreHorizontal size={18} /></button></div>)}</div></section>}
-        {section === "integrations" && <div className="integration-settings-grid"><IntegrationCard name="TrueMoney Gift / อั่งเปา" desc="รอเอกสาร API จากเจ้าของร้าน · ยังไม่มีการรับเงินจริง" icon={<Gift size={20} />} notify={notify} /><IntegrationCard name="Game top-up provider" desc="ยังไม่เชื่อมต่อ · ไม่มีการส่งคำสั่งเติมเกม" icon={<Gamepad2 size={20} />} notify={notify} /><IntegrationCard name="Supabase" desc="โปรเจกต์ active · เตรียม schema BlueArc แล้ว แต่ยังปิด runtime/API access" icon={<Boxes size={20} />} notify={notify} /><IntegrationCard name="ช่องทางธนาคาร / PromptPay" desc="ปิดไว้จนกว่าจะมีข้อกำหนดและ credentials" icon={<CircleDollarSign size={20} />} notify={notify} /></div>}
-        {section === "audit" && <section className="admin-card table-page-card"><div className="admin-card-heading"><div><h2>ประวัติการทำงานตัวอย่าง</h2><p>รายการจำลองสำหรับแสดงรูปแบบ audit log</p></div><button className="admin-date-btn" onClick={() => notify("ตัวกรองช่วงเวลา (DEMO)")}><Clock3 size={15} /> 7 วัน <ChevronDown size={14} /></button></div><div className="audit-list">{[["P", "คุณ Poom", "เปิดดูรายการเติมเงิน", "Wallet / เติมเงิน", "วันนี้ 14:32"], ["S", "Staff demo", "ดูรายละเอียดคำสั่งซื้อ", "คำสั่งซื้อ", "วันนี้ 13:58"], ["P", "คุณ Poom", "เปิดหน้า Integration", "การเชื่อมต่อ", "วันนี้ 12:44"], ["S", "Staff demo", "ดูสต็อกสินค้า", "สินค้าและสต็อก", "11 ธ.ค. 2026"]].map(([initial, user, action, target, time]) => <div className="audit-row" key={`${user}-${time}`}><span className="user-avatar">{initial}</span><span><b>{user}</b><small>{action}</small></span><span className="audit-target">{target}</span><time>{time}</time><DemoTag /></div>)}</div></section>}
-
-        <footer className="admin-footer"><span>BlueArc Admin · DEMO</span><span>ข้อมูลตัวอย่างเท่านั้น · {new Date().getFullYear()}</span></footer>
+        {notice && <div className={`admin-toast ${notice.error ? "ba-toast-error" : ""}`} role="status"><Check size={16} />{notice.text}<button onClick={() => setNotice(null)} aria-label="ปิด"><X size={15} /></button></div>}
+        <div className="admin-page-heading"><div><span className="section-eyebrow">BLUEARC BACK OFFICE</span><h1>{activeLabel}</h1><p>{headingDescription(section)}</p></div><div className="admin-heading-actions">{section !== "products" && !["game-topup", "mini-games"].includes(section) && <button className="admin-date-btn" onClick={refresh} disabled={loading}><RefreshCw size={14} className={loading ? "ba-spin" : ""} /> รีเฟรชข้อมูล</button>}</div></div>
+        {loadError && <div className="ba-error-panel" role="alert"><AlertCircle size={17} /><span>{loadError}</span><button className="admin-date-btn" onClick={refresh}>ลองใหม่</button></div>}
+        {loading && <LoadingPanel />}
+        {!loading && !loadError && section === "overview" && <Overview summary={summary} />}
+        {!loading && !loadError && section === "orders" && <OrdersPanel orders={filteredOrders} query={query} setQuery={setQuery} notify={notify} onUpdated={refresh} />}
+        {section === "products" && <ProductManager notify={notify} />}
+        {!loading && !loadError && section === "wallet" && <TopupsPanel items={filteredTopups} query={query} setQuery={setQuery} notify={notify} onUpdated={refresh} />}
+        {!loading && !loadError && section === "members" && <MembersPanel members={filteredMembers} query={query} setQuery={setQuery} />}
+        {!loading && !loadError && section === "settings" && settings && <SettingsPanel settings={settings} onSaved={(next) => { setSettings(next); notify("บันทึกการตั้งค่าร้านจากระบบแล้ว"); }} onError={(message) => notify(message, true)} />}
+        {!loading && !loadError && section === "media" && settings && <MediaStudio settings={settings} onSaved={(next) => setSettings(next)} notify={notify} />}
+        {!loading && !loadError && section === "audit" && <AuditPanel entries={filteredAudit} query={query} setQuery={setQuery} />}
+        {!loading && !loadError && section === "integrations" && <IntegrationsPanel settings={settings} />}
+        {section === "game-topup" && <DisabledPanel icon={<Gamepad2 size={22} />} title="ยังไม่มีผู้ให้บริการเติมเกม" detail="ยังไม่มี API หรือ credentials จากผู้ให้บริการ ระบบจึงไม่เปิดส่งรายการเติมเกมและไม่สร้างสถานะสำเร็จแทน provider" />}
+        {section === "mini-games" && <DisabledPanel icon={<Gift size={22} />} title="มินิเกมถูกปิดไว้" detail="ยังไม่มี RNG และ ledger ฝั่งเซิร์ฟเวอร์สำหรับให้เครดิตอย่างปลอดภัย จึงไม่มีการตั้ง odds หรือแก้ผลรางวัลจากเบราว์เซอร์" />}
+        <footer className="admin-footer"><span>BlueArc Admin · ข้อมูลจากระบบ</span><span>{new Date().getFullYear()}</span></footer>
       </div>
     </main>
   </div>;
 }
 
-function Kpi({ icon, label, value, change, tone, note }: { icon: React.ReactNode; label: string; value: string; change: string; tone: string; note: string }) {
-  return <article className="kpi-card"><span className={`kpi-icon ${tone}`}>{icon}</span><span className="kpi-label">{label}</span><strong>{value}</strong><span className="kpi-meta"><b>{change}</b><small>{note}</small></span><span className="kpi-sparkline"><i /><i /><i /><i /><i /><i /><i /></span></article>;
+function headingDescription(section: Section) {
+  const descriptions: Record<Section, string> = {
+    overview: "ตัวเลขสรุปจาก Admin API ของ BlueArc", orders: "ตรวจสอบสถานะและบันทึกหมายเหตุการดำเนินการ", products: "จัดการสินค้าหมวดหมู่ ราคา สต็อก และภาพ", wallet: "ตรวจสอบรายการ TrueMoney และผลที่ยืนยันจากผู้ให้บริการ", members: "ข้อมูลสมาชิกจากระบบ BlueArc", settings: "ตั้งค่าเบอร์รับ TrueMoney โดยไม่เปิดเผย secret", media: "ครอปและบันทึกภาพผ่านคลัง Supabase Storage", audit: "ประวัติการเปลี่ยนแปลงจาก Admin API", integrations: "สถานะที่ทราบจากค่าตั้งค่าและความสามารถของ API", "game-topup": "สถานะบริการเติมเกม", "mini-games": "สถานะความพร้อมของระบบมินิเกม",
+  };
+  return descriptions[section];
 }
-function OrderTable({ rows, notify }: { rows: string[][]; notify: (message: string) => void }) {
-  return <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>เลขคำสั่งซื้อ</th><th>สมาชิก</th><th>สินค้า</th><th>ยอดรวม</th><th>สถานะ</th><th /></tr></thead><tbody>{rows.map(([id, user, item, amount, status, state]) => <tr key={id}><td><b>{id}</b><small>DEMO</small></td><td>{user}</td><td>{item}</td><td><b>{amount}</b></td><td><span className={`admin-status ${state}`}><i />{status}</span></td><td><button className="dots-button" onClick={() => notify(`ดู ${id} เป็นข้อมูลตัวอย่าง`)}><MoreHorizontal size={17} /></button></td></tr>)}</tbody></table></div>;
+
+function Gate({ title, detail, action, busy = false }: { title: string; detail: string; action?: ReactNode; busy?: boolean }) {
+  return <main className="ba-gate"><div className="ba-gate-card"><span className="ba-gate-icon">{busy ? <LoaderCircle size={24} className="ba-spin" /> : <ShieldCheck size={24} />}</span><span className="section-eyebrow">BLUEARC ADMIN</span><h1>{title}</h1><p>{detail}</p>{action}</div></main>;
 }
-function IntegrationCard({ name, desc, icon, notify }: { name: string; desc: string; icon: React.ReactNode; notify: (message: string) => void }) {
-  return <section className="admin-card integration-setting-card"><div className="integration-setting-icon">{icon}</div><div><h2>{name}</h2><p>{desc}</p><span className="integration-off"><i /> ยังไม่เชื่อมต่อ</span></div><button className="admin-export-btn" onClick={() => notify(`${name}: ตั้งค่าไว้ภายหลังเมื่อมีเอกสารและ credentials`)}>ตั้งค่า <ArrowUpRight size={14} /></button></section>;
+function LoadingPanel() { return <div className="admin-card ba-loading"><LoaderCircle size={19} className="ba-spin" /><span>กำลังโหลดข้อมูลจากระบบ…</span></div>; }
+function EmptyState({ title, detail }: { title: string; detail?: string }) { return <div className="ba-empty"><Boxes size={21} /><b>{title}</b>{detail && <span>{detail}</span>}</div>; }
+
+function Overview({ summary }: { summary: AdminSummary | null }) {
+  if (!summary) return <section className="admin-card"><EmptyState title="ยังไม่มีข้อมูลสรุป" detail="ระบบยังไม่ได้ส่งข้อมูลภาพรวมกลับมา" /></section>;
+  const metrics = [
+    { icon: <CircleDollarSign size={19} />, label: "ยอดขายรวม", value: money(summary.grossSales), tone: "blue", note: "จากคำสั่งซื้อที่ระบบระบุว่าชำระแล้วหรือกำลังดำเนินการ" },
+    { icon: <ShoppingBag size={19} />, label: "คำสั่งซื้อ", value: Number(summary.orders).toLocaleString("th-TH"), tone: "purple", note: `${Number(summary.ordersRecent).toLocaleString("th-TH")} รายการใน 7 วันที่ผ่านมา` },
+    { icon: <Wallet size={19} />, label: "เครดิต Wallet", value: money(summary.walletCredits), tone: "mint", note: "ยอดเครดิตสะสมตาม ledger" },
+    { icon: <Users size={19} />, label: "สมาชิก", value: Number(summary.members).toLocaleString("th-TH"), tone: "orange", note: "บัญชีในระบบ BlueArc" },
+  ];
+  const ops = [
+    { label: "คำสั่งซื้อกำลังดำเนินการ", value: summary.processingOrders },
+    { label: "สินค้าเปิดใช้งาน", value: summary.activeProducts },
+    { label: "สินค้าใกล้หมด (≤ 5)", value: summary.lowStock },
+  ];
+  const hasRecords = summary.orders > 0 || summary.members > 0 || summary.activeProducts > 0 || summary.walletCredits > 0 || summary.grossSales > 0;
+  return <>
+    <div className="kpi-grid">{metrics.map((metric) => <article className="kpi-card" key={metric.label}><span className={`kpi-icon ${metric.tone}`}>{metric.icon}</span><span className="kpi-label">{metric.label}</span><strong>{metric.value}</strong><span className="ba-kpi-note">{metric.note}</span></article>)}</div>
+    <div className="admin-dashboard-grid"><section className="admin-card"><div className="admin-card-heading"><div><h2>สถานะการดำเนินงาน</h2><p>ข้อมูลจาก Admin summary API</p></div><ShieldCheck size={18} className="ba-blue-icon" /></div><div className="ba-summary-list">{ops.map((item) => <div key={item.label}><span>{item.label}</span><b>{Number(item.value).toLocaleString("th-TH")}</b></div>)}</div></section><section className="admin-card"><div className="admin-card-heading"><div><h2>ข้อมูลร้าน</h2><p>ไม่มีการสร้างข้อมูลตัวอย่าง</p></div><LockKeyhole size={17} className="ba-blue-icon" /></div><p className="ba-truth-copy">ตัวเลขทั้งหมดมาจาก API ของระบบ หากฐานข้อมูลยังว่าง ระบบจะแสดงค่าเป็นศูนย์ตามข้อมูลที่ได้รับ</p>{!hasRecords && <EmptyState title="ยังไม่มีรายการในระบบ" detail="เมื่อมีข้อมูลจริง ตัวเลขสรุปจะแสดงที่นี่" />}</section></div>
+  </>;
+}
+
+function SearchControl({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
+  return <label className="admin-search"><Search size={15} /><input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} /></label>;
+}
+
+function OrdersPanel({ orders, query, setQuery, notify, onUpdated }: { orders: BlueArcOrder[]; query: string; setQuery: (value: string) => void; notify: (message: string, error?: boolean) => void; onUpdated: () => void }) {
+  const [drafts, setDrafts] = useState<Record<string, { status: string; note: string }>>({});
+  const [busyId, setBusyId] = useState("");
+  const onSubmit = async (event: FormEvent, order: BlueArcOrder) => {
+    event.preventDefault();
+    const draft = drafts[order.id] ?? { status: editableOrderStatus(order.status), note: order.fulfillmentNote ?? "" };
+    if (!draft.note.trim()) { notify("กรุณากรอกหมายเหตุการดำเนินการก่อนบันทึก", true); return; }
+    setBusyId(order.id);
+    try {
+      const result = await bluearcApi.admin.updateOrder(order.id, draft.status, draft.note.trim());
+      if (result.status === "completed") notify(`อัปเดต ${result.id} เป็นเสร็จสิ้นแล้วตามการยืนยันของผู้ดูแล`);
+      else notify(`อัปเดตสถานะคำสั่งซื้อเป็น ${orderStatusLabel[result.status] ?? result.status} แล้ว`);
+      onUpdated();
+    } catch (cause) { notify(errorMessage(cause), true); }
+    finally { setBusyId(""); }
+  };
+  return <section className="admin-card table-page-card"><div className="table-controls"><SearchControl value={query} onChange={setQuery} placeholder="ค้นหาเลขออเดอร์ สมาชิก หรือสินค้า…" /><span className="ba-count">{orders.length.toLocaleString("th-TH")} รายการ</span></div>
+    {orders.length === 0 ? <EmptyState title="ไม่พบคำสั่งซื้อ" detail="รายการที่แสดงมาจาก Admin API เท่านั้น" /> : <div className="admin-table-wrap"><table className="admin-table ba-data-table"><thead><tr><th>เลขคำสั่งซื้อ</th><th>สมาชิก</th><th>สินค้า</th><th>ยอดรวม</th><th>สถานะ</th><th>วันที่</th><th>จัดการสถานะ</th></tr></thead><tbody>{orders.map((order) => {
+      const draft = drafts[order.id] ?? { status: editableOrderStatus(order.status), note: order.fulfillmentNote ?? "" };
+      const finalized = ["completed", "failed", "cancelled", "refunded"].includes(order.status);
+      return <tr key={order.id}><td><b>{order.orderNumber}</b><small>{order.id}</small></td><td>{order.email || order.userId || "—"}</td><td>{order.items.map((item) => `${item.title} × ${item.quantity}`).join(", ") || "—"}</td><td><b>{money(order.total)}</b></td><td><span className={`admin-status ${order.status}`}>{orderStatusLabel[order.status] ?? order.status}</span></td><td>{dateTime(order.createdAt)}</td><td><form className="ba-order-form" onSubmit={(event) => void onSubmit(event, order)}><select aria-label={`สถานะคำสั่งซื้อ ${order.orderNumber}`} value={draft.status} onChange={(event) => setDrafts((current) => ({ ...current, [order.id]: { ...draft, status: event.target.value } }))} disabled={busyId === order.id || finalized}>{["processing", "completed", "failed", "cancelled"].map((status) => <option key={status} value={status}>{orderStatusLabel[status]}</option>)}</select><input aria-label={`หมายเหตุ ${order.orderNumber}`} value={draft.note} onChange={(event) => setDrafts((current) => ({ ...current, [order.id]: { ...draft, note: event.target.value } }))} placeholder="หมายเหตุที่จำเป็น" required maxLength={1000} disabled={busyId === order.id || finalized} /><button className="game-settings-save" type="submit" disabled={busyId === order.id || finalized}>{busyId === order.id ? <LoaderCircle size={14} className="ba-spin" /> : "บันทึก"}</button></form></td></tr>;
+    })}</tbody></table></div>}
+    <p className="ba-disclaimer"><ShieldCheck size={14} /> การตั้งสถานะ “เสร็จสิ้น” เป็นการยืนยันโดยผู้ดูแลว่าดำเนินการ fulfillment แล้ว ไม่ได้ส่งโค้ดหรือเติมเกมให้อัตโนมัติ</p>
+  </section>;
+}
+
+function TopupsPanel({ items, query, setQuery, notify, onUpdated }: { items: AdminTopup[]; query: string; setQuery: (value: string) => void; notify: (message: string, error?: boolean) => void; onUpdated: () => void }) {
+  return <section className="admin-card table-page-card"><div className="table-controls"><SearchControl value={query} onChange={setQuery} placeholder="ค้นหาอีเมลหรือรหัสรายการ…" /><span className="ba-count">{items.length.toLocaleString("th-TH")} รายการ</span></div>
+    {items.length === 0 ? <EmptyState title="ไม่พบรายการเติมเงิน" detail="ยังไม่มีรายการที่ Admin API ส่งกลับมา" /> : <div className="ba-record-list">{items.map((item) => <TopupRow key={item.id} item={item} notify={notify} onUpdated={onUpdated} />)}</div>}
+    <p className="ba-disclaimer"><AlertCircle size={14} /> สถานะ processing หรือ unknown ไม่ใช่เครดิต Wallet ห้าม reconcile เป็นสำเร็จจนกว่าจะตรวจประวัติจากผู้ให้บริการ</p>
+  </section>;
+}
+
+function TopupRow({ item, notify, onUpdated }: { item: AdminTopup; notify: (message: string, error?: boolean) => void; onUpdated: () => void }) {
+  const [resolution, setResolution] = useState<"success" | "error">("success");
+  const [amount, setAmount] = useState(item.amount == null ? "" : String(item.amount));
+  const [note, setNote] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const canReconcile = item.status === "processing" || item.status === "unknown";
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!confirmed) { notify("ยืนยันว่าตรวจประวัติผู้ให้บริการก่อน reconcile", true); return; }
+    if (!note.trim()) { notify("กรุณากรอกหมายเหตุการตรวจสอบ", true); return; }
+    if (resolution === "success" && (!Number.isFinite(Number(amount)) || Number(amount) <= 0)) { notify("กรอกยอดที่ยืนยันจากประวัติผู้ให้บริการ", true); return; }
+    setBusy(true);
+    try {
+      const result = await bluearcApi.admin.reconcileTopup(item.id, resolution, resolution === "success" ? Number(amount) : null, note.trim());
+      if (result.status === "success") notify(`ผู้ให้บริการยืนยันยอด ${money(result.amount)} และระบบบันทึกผลสำเร็จ`);
+      else if (result.status === "error") notify("บันทึกผลตรวจสอบเป็นไม่สำเร็จแล้ว");
+      else notify(`API ตอบสถานะ ${result.status}; อย่าถือว่าเป็นเครดิตสำเร็จ`, true);
+      onUpdated();
+    } catch (cause) { notify(errorMessage(cause), true); }
+    finally { setBusy(false); }
+  };
+  return <article className="ba-record-row"><div className="ba-record-head"><span className="history-icon"><Gift size={16} /></span><div className="ba-record-main"><b>{item.email || "ไม่ระบุอีเมล"}</b><small>{item.id}</small></div><span className={`ba-state-chip ${item.status}`}>{topupStatusLabel[item.status] ?? item.status}</span><b>{item.amount == null ? "ยังไม่ยืนยันยอด" : money(item.amount)}</b></div><div className="ba-record-meta"><span>สร้าง {dateTime(item.createdAt)}</span><span>อัปเดต {dateTime(item.updatedAt)}</span></div>{item.message && <p className="ba-provider-message">{item.message}</p>}
+    {canReconcile && <form className="ba-reconcile-form" onSubmit={(event) => void submit(event)}><label>ผลที่ตรวจสอบ<select value={resolution} onChange={(event) => setResolution(event.target.value as "success" | "error")} disabled={busy}><option value="success">ผู้ให้บริการยืนยันสำเร็จ</option><option value="error">ผู้ให้บริการยืนยันไม่สำเร็จ</option></select></label>{resolution === "success" && <label>ยอดจากประวัติผู้ให้บริการ (บาท)<input type="number" step="0.01" min="0.01" max="1000000" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={busy} /></label>}<label className="ba-note-field">หมายเหตุการตรวจสอบ<input value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="ระบุแหล่ง/ข้อมูลที่ตรวจสอบ" required disabled={busy} /></label><label className="ba-confirm-check"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy} /> ฉันตรวจสอบประวัติรายการกับผู้ให้บริการแล้วและยืนยันผลนี้</label><button className="game-settings-save" disabled={busy || !confirmed}>{busy ? <LoaderCircle size={14} className="ba-spin" /> : <ShieldCheck size={14} />} บันทึกผลตรวจสอบ</button></form>}
+  </article>;
+}
+
+function MembersPanel({ members, query, setQuery }: { members: AdminMember[]; query: string; setQuery: (value: string) => void }) {
+  return <section className="admin-card table-page-card"><div className="table-controls"><SearchControl value={query} onChange={setQuery} placeholder="ค้นหาชื่อ อีเมล หรือรหัสสมาชิก…" /><span className="ba-count">{members.length.toLocaleString("th-TH")} สมาชิก</span></div>{members.length === 0 ? <EmptyState title="ยังไม่มีสมาชิก" detail="ข้อมูลสมาชิกจะแสดงเมื่อ API ส่งรายการจริงกลับมา" /> : <div className="admin-table-wrap"><table className="admin-table ba-data-table"><thead><tr><th>สมาชิก</th><th>รหัสบัญชี</th><th>ยอด Wallet</th><th>วันที่เข้าร่วม</th></tr></thead><tbody>{members.map((member) => <tr key={member.userId}><td><b>{member.displayName || member.email}</b><small>{member.email}</small></td><td>{member.userId}</td><td><b>{money(member.balance)}</b></td><td>{dateTime(member.createdAt)}</td></tr>)}</tbody></table></div>}</section>;
+}
+
+function SettingsPanel({ settings, onSaved, onError }: { settings: AdminSettings; onSaved: (settings: AdminSettings) => void; onError: (message: string) => void }) {
+  const [phone, setPhone] = useState(settings.truewalletPhone ?? "");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setPhone(settings.truewalletPhone ?? ""), [settings.truewalletPhone]);
+  const save = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true);
+    try { onSaved(await bluearcApi.admin.saveSettings({ truewalletPhone: phone.trim(), media: settings.media })); }
+    catch (cause) { onError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  };
+  return <div className="ba-settings-grid"><section className="admin-card"><div className="admin-card-heading"><div><h2>เบอร์รับ TrueMoney Gift</h2><p>เบอร์นี้จะถูกใช้โดยเซิร์ฟเวอร์เมื่อมีการประมวลผลรายการ</p></div><Gift size={18} className="ba-blue-icon" /></div><form className="ba-settings-form" onSubmit={(event) => void save(event)}><label>เบอร์โทรศัพท์<input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="0XXXXXXXXX หรือ +66XXXXXXXXX" maxLength={16} /></label><p className="ba-help-copy">เว้นว่างเพื่อล้างค่าเบอร์ที่ตั้งไว้</p><button className="game-settings-save" disabled={busy}>{busy ? <LoaderCircle size={15} className="ba-spin" /> : <Check size={15} />} บันทึกเบอร์</button></form></section><section className="admin-card ba-security-card"><LockKeyhole size={20} /><div><h2>การปกป้อง API key</h2><p>API key อยู่ใน protected server-side secret เท่านั้น หน้านี้ไม่อ่าน ไม่แสดง และไม่มีช่องกรอก API key</p><span className="ba-state-chip neutral">ตรวจค่าคีย์จาก Admin API ไม่ได้</span></div></section></div>;
+}
+
+const mediaPresets: { key: ImageCropperPreset; label: string }[] = [
+  { key: "popup_announcement", label: "ประกาศป๊อปอัป · 1:1" }, { key: "logo", label: "โลโก้ · 1:1" },
+  { key: "profile_avatar", label: "รูปโปรไฟล์ · 1:1" }, { key: "topup_instructions", label: "วิธีเติมเงิน · 1:1" },
+  { key: "hero_slider", label: "สไลด์หน้าแรก · 4:1" }, { key: "announcement_list", label: "รายการประกาศ · 16:9" },
+  { key: "desktop_background", label: "พื้นหลังเดสก์ท็อป · 16:9" }, { key: "side_announcement", label: "ประกาศด้านข้าง · 1:2" },
+  { key: "help_button", label: "ปุ่มช่วยเหลือ · 2:1" }, { key: "tablet_background", label: "พื้นหลังแท็บเล็ต · 3:4" },
+  { key: "mobile_background", label: "พื้นหลังมือถือ · 9:16" },
+];
+function MediaStudio({ settings, onSaved, notify }: { settings: AdminSettings; onSaved: (settings: AdminSettings) => void; notify: (message: string, error?: boolean) => void }) {
+  const [preset, setPreset] = useState<ImageCropperPreset>("hero_slider");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const handleCrop = async (result: ImageCropperResult) => {
+    if (busy) return; setBusy(true);
+    try {
+      const uploaded = await bluearcApi.admin.uploadAsset({ slot: preset, preset, dataUrl: result.dataUrl, dimensions: { width: result.width, height: result.height }, crop: result.crop });
+      const saved = await bluearcApi.admin.saveSettings({ media: { ...settings.media, [preset]: uploaded.asset.url } });
+      onSaved(saved); setFile(null); notify("อัปโหลดและบันทึกภาพในคลัง Supabase แล้ว");
+    } catch (cause) { notify(errorMessage(cause), true); }
+    finally { setBusy(false); }
+  };
+  return <section className="admin-card ba-media-studio"><div className="admin-card-heading"><div><h2>คลังภาพและสตูดิโอครอป</h2><p>เลือก preset ครอปภาพ แล้วบันทึกผ่าน Admin API ไปยัง Supabase Storage</p></div><Boxes size={18} className="ba-blue-icon" /></div><div className="ba-media-controls"><label>ชนิดภาพ<select value={preset} onChange={(event) => setPreset(event.target.value as ImageCropperPreset)}>{mediaPresets.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label><label className="image-upload-button"><span>เลือกภาพเพื่อครอป</span><input type="file" accept="image/*" onChange={(event) => { setFile(event.target.files?.[0] ?? null); event.target.value = ""; }} /></label></div>{settings.media[preset] ? <div className="ba-media-preview"><img src={settings.media[preset]} alt={`ภาพ ${preset} ที่บันทึกไว้`} /><span>ภาพปัจจุบันจากระบบ</span></div> : <EmptyState title="ยังไม่มีภาพในตำแหน่งนี้" detail="เลือกไฟล์เพื่อครอปและบันทึกภาพจริง" />}{file && <ImageCropper file={file} preset={preset} onCancel={() => setFile(null)} onSave={(result) => void handleCrop(result)} />}{busy && <div className="ba-inline-busy"><LoaderCircle size={15} className="ba-spin" /> กำลังอัปโหลดและบันทึก…</div>}</section>;
+}
+
+function AuditPanel({ entries, query, setQuery }: { entries: AdminAuditEntry[]; query: string; setQuery: (value: string) => void }) {
+  return <section className="admin-card table-page-card"><div className="table-controls"><SearchControl value={query} onChange={setQuery} placeholder="ค้นหาผู้ทำรายการ การกระทำ หรือประเภท…" /><span className="ba-count">{entries.length.toLocaleString("th-TH")} รายการ</span></div>{entries.length === 0 ? <EmptyState title="ยังไม่มีประวัติผู้ดูแล" detail="แสดงเฉพาะรายการจาก audit API" /> : <div className="audit-list">{entries.map((entry) => <article className="audit-row ba-audit-row" key={entry.id}><span className="user-avatar">{(entry.actorEmail || "A").slice(0, 1).toUpperCase()}</span><span><b>{entry.actorEmail || "ไม่ระบุผู้ทำรายการ"}</b><small>{entry.action} · {entry.entityType}{entry.entityId ? ` · ${entry.entityId}` : ""}</small></span><time>{dateTime(entry.createdAt)}</time></article>)}</div>}</section>;
+}
+function IntegrationsPanel({ settings }: { settings: AdminSettings | null }) {
+  const phoneConfigured = Boolean(settings?.truewalletPhone);
+  return <div className="integration-settings-grid"><section className="admin-card integration-setting-card"><span className="integration-setting-icon"><Gift size={19} /></span><div><h2>TrueMoney Gift</h2><p>เบอร์รับซอง: {phoneConfigured ? settings?.truewalletPhone : "ยังไม่ได้ตั้งค่า"}</p><p>API key: อยู่ protected server-side และไม่ถูกเปิดเผยใน browser; API ไม่มี endpoint รายงานสถานะ provider</p><span className="integration-off"><i /> สถานะ provider ยังตรวจสอบจากหน้านี้ไม่ได้</span></div></section><section className="admin-card integration-setting-card"><span className="integration-setting-icon"><Gamepad2 size={19} /></span><div><h2>Game top-up provider</h2><p>ยังไม่มี provider API/credentials สำหรับส่งคำสั่งเติมเกม</p><span className="integration-off"><i /> ปิดการทำรายการ</span></div></section><section className="admin-card integration-setting-card"><span className="integration-setting-icon"><CircleDollarSign size={19} /></span><div><h2>PromptPay / ชำระสินค้า</h2><p>ยังไม่มีข้อกำหนดและ provider ที่ตรวจสอบได้</p><span className="integration-off"><i /> ปิดไว้</span></div></section><section className="admin-card integration-setting-card"><span className="integration-setting-icon"><ShieldCheck size={19} /></span><div><h2>BlueArc Admin API</h2><p>การโหลดหน้านี้และข้อมูลผู้ดูแลผ่าน API ที่ตรวจสิทธิ์จากเซิร์ฟเวอร์</p><span className="ba-state-chip success">การยืนยันตัวตนผ่านแล้ว</span></div></section></div>;
+}
+function DisabledPanel({ icon, title, detail }: { icon: ReactNode; title: string; detail: string }) {
+  return <section className="admin-card ba-disabled-panel"><span className="ba-disabled-icon">{icon}</span><div><span className="section-eyebrow">ปิดการทำรายการ</span><h2>{title}</h2><p>{detail}</p></div></section>;
 }

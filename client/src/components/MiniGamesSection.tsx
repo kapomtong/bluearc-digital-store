@@ -13,11 +13,10 @@ import {
   Zap,
 } from "lucide-react";
 import { sound } from "@/lib/sound";
-import type { MiniGameSettings } from "@/lib/demo-store";
+import type { MiniGameSettings } from "@/lib/arcade-settings";
 import { cashOutChest, createChestBoard, pickWeightedIndex, rollCoinResult, rollRpsResult, type ChestOutcome } from "@/lib/game-odds";
 
 interface MiniGamesSectionProps {
-  onAddBonus: (amount: number, reason: string) => void;
   settings: MiniGameSettings;
 }
 
@@ -30,13 +29,13 @@ const rpsChoices: { id: RpsChoice; label: string; icon: string }[] = [
 ];
 
 const wheelSlices = [
-  { label: "+฿50", reward: 50, detail: "โบนัสเครดิต +฿50 เข้า Wallet", color: "#0b6cb8", text: "#ffffff" },
+  { label: "+50 แต้ม", reward: 50, detail: "ผลจำลอง: ได้ 50 แต้มในเกมนี้", color: "#0b6cb8", text: "#ffffff" },
   { label: "สติกเกอร์", reward: 0, detail: "สติกเกอร์ BlueArc สุดคูล", color: "#e6f6ff", text: "#0b4673" },
-  { label: "+฿20", reward: 20, detail: "โบนัสเครดิต +฿20 เข้า Wallet", color: "#199be0", text: "#ffffff" },
+  { label: "+20 แต้ม", reward: 20, detail: "ผลจำลอง: ได้ 20 แต้มในเกมนี้", color: "#199be0", text: "#ffffff" },
   { label: "แต้ม +5", reward: 0, detail: "รับแต้มสะสม +5 คะแนน", color: "#f3f9ff", text: "#145382" },
-  { label: "แจ็กพอต", reward: 100, detail: "แจ็กพอตใหญ่! รับเครดิต +฿100", color: "#f59e0b", text: "#ffffff" },
+  { label: "100 แต้ม", reward: 100, detail: "ผลจำลอง: ได้ 100 แต้มในเกมนี้", color: "#f59e0b", text: "#ffffff" },
   { label: "กรอบโปรไฟล์", reward: 0, detail: "กรอบโปรไฟล์ Neon Blue", color: "#e6f6ff", text: "#0b4673" },
-  { label: "+฿15", reward: 15, detail: "โบนัสเครดิต +฿15 เข้า Wallet", color: "#199be0", text: "#ffffff" },
+  { label: "+15 แต้ม", reward: 15, detail: "ผลจำลอง: ได้ 15 แต้มในเกมนี้", color: "#199be0", text: "#ffffff" },
   { label: "เกือบแล้ว!", reward: 0, detail: "เฉียดไปนิดเดียว ลองหมุนอีกรอบได้เลย", color: "#f3f9ff", text: "#145382" },
 ];
 
@@ -55,7 +54,7 @@ function slicePath(cx: number, cy: number, r: number, startAngle: number, endAng
   return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y} Z`;
 }
 
-export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps) {
+export function MiniGamesSection({ settings }: MiniGamesSectionProps) {
   const configuredWheelOdds = settings.wheelOdds.length === wheelSlices.length
     ? settings.wheelOdds.map((value) => Math.max(0, Number.isFinite(value) ? value : 0))
     : wheelSlices.map(() => 1);
@@ -164,7 +163,6 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
       bumpRound();
       if (wonSlice.reward > 0) {
         sound.playWin();
-        onAddBonus(wonSlice.reward, `วงล้อนำโชค (${wonSlice.label})`);
       } else {
         sound.playClick();
       }
@@ -191,7 +189,6 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
       if (isWin) {
         setCoinStreak((s) => s + 1);
         sound.playWin();
-        onAddBonus(10, `ทายเหรียญ${result}ถูก!`);
       } else {
         setCoinStreak(0);
         sound.playLose();
@@ -207,7 +204,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
     setChestIndex(null);
     setChestPending(0);
     setChestRoundDone(false);
-    setChestMessage("เลือกหีบใบแรกจากทั้งหมด 9 ใบ · รับเครดิตที่สะสมก่อนเปิดใบถัดไปได้");
+    setChestMessage("เลือกหีบจากทั้งหมด 9 ใบ · คะแนนทั้งหมดเป็นผลจำลองในหน้านี้");
     setChestPhase("idle");
     sound.playClick();
   };
@@ -234,19 +231,18 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
       bumpRound();
       if (picked.kind === "salt") {
         setChestRoundDone(true);
-        setChestMessage("เจอเกลือ! เครดิตที่สะสมในรอบนี้หายทั้งหมด · Wallet จริงไม่ถูกหัก");
+        setChestMessage("เจอเกลือ! แต้มในรอบจำลองนี้หายทั้งหมด · ไม่มีธุรกรรม Wallet");
         sound.playLose();
       } else if (remaining === 0) {
         setChestRoundDone(true);
-        if (nextTotal > 0) onAddBonus(nextTotal, "เปิดหีบครบ 9 ใบโดยไม่เจอเกลือ");
         setChestPending(0);
-        setChestMessage(nextTotal > 0 ? `ครบ 9 ใบ! ฝากเครดิตสะสม +฿${nextTotal} เข้า Wallet DEMO แล้ว` : "เปิดครบ 9 ใบแล้ว รอบนี้ไม่มีเครดิตสะสม");
+        setChestMessage(nextTotal > 0 ? `ครบ 9 ใบ! จบเกมด้วยคะแนนจำลอง ${nextTotal} แต้ม` : "เปิดครบ 9 ใบแล้ว รอบนี้ไม่มีแต้มสะสม");
         sound.playSuccess();
       } else if (picked.kind === "cash") {
-        setChestMessage(`ได้เงิน +฿${picked.amount}! ยอดสะสม ฿${nextTotal} · เปิดต่อหรือฝากเครดิตตอนนี้ก็ได้`);
+        setChestMessage(`ผลจำลอง +${picked.amount} แต้ม · แต้มสะสม ${nextTotal} · เปิดต่อหรือจบรอบได้`);
         sound.playWin();
       } else {
-        setChestMessage(`ลองใหม่อีกครั้ง · ยอดสะสมยังอยู่ที่ ฿${nextTotal}`);
+        setChestMessage(`ลองใหม่อีกครั้ง · คะแนนจำลองยังอยู่ที่ ${nextTotal} แต้ม`);
         sound.playClick();
       }
     }, 1450);
@@ -255,8 +251,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
 
   const bankChestWinnings = () => {
     if (chestPending <= 0 || chestRoundDone) return;
-    onAddBonus(chestPending, "ฝากเครดิตจากหีบปริศนา");
-    setChestMessage(`ฝากเครดิตสะสม +฿${chestPending} เข้า Wallet DEMO แล้ว`);
+    setChestMessage(`จบรอบด้วยคะแนนจำลอง ${chestPending} แต้ม · ไม่มีการเพิ่ม Wallet`);
     setChestPending(0);
     setChestRoundDone(true);
     sound.playSuccess();
@@ -300,9 +295,8 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
         sound.playClick();
       } else if (won) {
         setRpsScore((s) => ({ ...s, player: s.player + 1 }));
-        setRpsMessage("เฉียบมาก! คุณอ่านทาง BlueBot ออก (+฿10)");
+        setRpsMessage("เฉียบมาก! คุณอ่านทาง BlueBot ออก · ผลนี้เป็นเกมจำลอง");
         sound.playWin();
-        onAddBonus(10, "ชนะเป่ายิ้งฉุบ BlueBot");
       } else {
         setRpsScore((s) => ({ ...s, bot: s.bot + 1 }));
         setRpsMessage("BlueBot ดักทางได้รอบนี้ ขอแก้มือได้เลย!");
@@ -317,7 +311,6 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
     if (roundCount < 5 || milestoneClaimed) return;
     setMilestoneClaimed(true);
     sound.playSuccess();
-    onAddBonus(25, "โบนัสเล่นครบ 5 รอบ!");
   };
 
   const resetMilestone = () => {
@@ -331,13 +324,13 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
   return (
     <section className="inner-page">
       <div className="breadcrumb">
-        หน้าร้าน <span>/</span> มินิเกมลุ้นรางวัล
+        หน้าร้าน <span>/</span> มินิเกมเพื่อความบันเทิง
       </div>
       <div className="page-title-row">
         <div>
           <span className="section-eyebrow">ARCADE PLAYGROUND</span>
-          <h1>มินิเกมสนุก ๆ ลุ้นโบนัสร้าน</h1>
-          <p>เล่นฟรีทุกวัน สะสมเครดิตโบนัสไว้ใช้เป็นส่วนลดในร้านได้เลย</p>
+          <h1>มินิเกมสนุก ๆ</h1>
+          <p>แอนิเมชันและผลสุ่มทำงานในเบราว์เซอร์นี้เท่านั้น ไม่มีรางวัลเป็นเงินจริงหรือเครดิต Wallet</p>
         </div>
         <div className="arcade-stats-pill">
           <Flame size={15} />
@@ -349,7 +342,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
         <article className="minigame-card wheel-card">
           <div className="minigame-card-top">
             <span className="mini-kicker">01 · LUCKY WHEEL</span>
-            <span className="mini-tag hot">แจ็กพอต ฿100</span>
+            <span className="mini-tag hot">แต้มจำลอง</span>
           </div>
 
           <div className="wheel-stage">
@@ -423,7 +416,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
           </div>
 
           <h2>วงล้อนำโชค</h2>
-          <p>{wheelPhase === "spinning" ? "กำลังหมุน... ลุ้นกันว่าจะหยุดที่ช่องไหน!" : "หมุนวงล้อรับเครดิตโบนัสหรือไอเทมพิเศษ"}</p>
+          <p>{wheelPhase === "spinning" ? "กำลังหมุน... ลุ้นกันว่าจะหยุดที่ช่องไหน!" : "หมุนวงล้อดูผลจำลองเพื่อความสนุก"}</p>
 
           <button
             className="game-play-button game-play-wheel"
@@ -456,7 +449,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
                 <Flame size={11} /> ชนะติดกัน {coinStreak}
               </span>
             ) : (
-              <span className="mini-tag">ทายถูก +฿10</span>
+              <span className="mini-tag">ผลจำลอง</span>
             )}
           </div>
 
@@ -522,7 +515,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
           <p>
             {coinPhase === "flipping"
               ? `คุณเลือก "${coinChoice}" · เหรียญกำลังหมุนกลางอากาศ...`
-              : "ทายฝั่งหัวหรือก้อยให้ถูก รับโบนัสทันที +฿10"}
+              : "ทายฝั่งหัวหรือก้อย · ไม่มีผลต่อยอด Wallet"}
           </p>
 
           <div className="coin-actions">
@@ -552,7 +545,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
               >
                 <Sparkles size={15} />
                 <span>
-                  ออก <b>{coinLanded}</b> · {coinWon ? "ทายแม่นมาก! รับโบนัส +฿10" : "รอบนี้พลาดไปนิดเดียว ลองใหม่ได้เลย"}
+                  ออก <b>{coinLanded}</b> · {coinWon ? "ทายถูกในเกมจำลอง!" : "รอบนี้พลาดไปนิดเดียว ลองใหม่ได้เลย"}
                 </span>
               </motion.div>
             )}
@@ -562,14 +555,14 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
         <article className="minigame-card chest-card">
           <div className="minigame-card-top">
             <span className="mini-kicker">03 · 9-CHEST RISK RUN</span>
-            <span className="mini-tag epic">เงิน {settings.chestCashPercent}% · เกลือ {settings.chestSaltPercent}%</span>
+            <span className="mini-tag epic">ผลสุ่มจำลองใน Browser</span>
           </div>
 
           <div className="chest-score-bar">
-            <span>เครดิตสะสมรอบนี้ <b>฿{chestPending}</b></span>
+            <span>แต้มจำลองรอบนี้ <b>{chestPending}</b></span>
             <span>เปิดแล้ว {openedChests.filter(Boolean).length}/9</span>
           </div>
-          <p className="chest-rules-copy">เปิดได้ทีละใบ · ได้เงินแล้วเลือกฝากหรือเปิดต่อ · เจอเกลือเครดิตสะสมรอบนี้หายทั้งหมด (ไม่หัก Wallet)</p>
+          <p className="chest-rules-copy">เปิดได้ทีละใบ · คะแนนอยู่เฉพาะรอบเกมนี้ · เจอเกลือแล้วคะแนนจำลองจะรีเซ็ต</p>
 
           <div className="chest-grid" role="group" aria-label="เลือกหีบปริศนา 9 ใบ">
             {Array.from({ length: 9 }).map((_, index) => {
@@ -586,11 +579,11 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
                   whileTap={{ scale: 0.92 }}
                   animate={active ? { rotate: [-3, 3, -2, 2, 0], y: [0, -3, 0, -2, 0] } : { rotate: 0, y: 0 }}
                   transition={active ? { duration: 0.42, repeat: 2 } : { duration: 0.2 }}
-                  aria-label={outcome ? `หีบ ${index + 1}: ${outcome.kind === "cash" ? `ได้เงิน ${outcome.amount} บาท` : outcome.kind === "salt" ? "เกลือ" : "ลองใหม่"}` : `เปิดหีบใบที่ ${index + 1}`}
+                  aria-label={outcome ? `หีบ ${index + 1}: ${outcome.kind === "cash" ? `คะแนนจำลอง ${outcome.amount}` : outcome.kind === "salt" ? "เกลือ" : "ลองใหม่"}` : `เปิดหีบใบที่ ${index + 1}`}
                 >
                   <span className="chest-choice-number">{index + 1}</span>
                   {outcome ? (
-                    <span className="chest-choice-result">{outcome.kind === "cash" ? `฿${outcome.amount}` : outcome.kind === "salt" ? "เกลือ" : "ลองใหม่"}</span>
+                    <span className="chest-choice-result">{outcome.kind === "cash" ? `${outcome.amount} แต้ม` : outcome.kind === "salt" ? "เกลือ" : "ลองใหม่"}</span>
                   ) : <Gift size={25} />}
                 </motion.button>
               );
@@ -605,7 +598,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
               </button>
             ) : (
               <button className="game-play-button game-play-chest" onClick={bankChestWinnings} disabled={chestPending <= 0 || chestRoundDone || chestPhase === "opening"}>
-                <BadgeCheck size={16} /> ฝากเครดิตที่สะสม ฿{chestPending}
+                <BadgeCheck size={16} /> จบรอบด้วย {chestPending} แต้มจำลอง
               </button>
             )}
           </div>
@@ -690,7 +683,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
           <p>
             {rpsPhase === "countdown"
               ? "เตรียมตัว... เป่า ยิ้ง ฉุบ! ออกพร้อมกัน"
-              : "เลือกค้อน กระดาษ หรือกรรไกร ชนะบอทรับ +฿10"}
+              : "เลือกค้อน กระดาษ หรือกรรไกร · เล่นเพื่อความสนุก"}
           </p>
 
           <div className="rps-choice-row">
@@ -728,13 +721,13 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
           <Trophy size={20} />
         </div>
         <div className="guarantee-copy">
-          <b>ภารกิจเล่นครบ 5 รอบ รับโบนัสฟรี +฿25</b>
+          <b>ภารกิจเล่นครบ 5 รอบ</b>
           <p>
             {roundCount < 5
               ? `เล่นไปแล้ว ${roundCount} จาก 5 รอบ · อีก ${5 - roundCount} รอบรับรางวัลเลย`
               : milestoneClaimed
-                ? "รับโบนัส ฿25 เรียบร้อยแล้ว! กดรีเซ็ตเพื่อเล่นรอบใหม่ได้"
-                : "ครบ 5 รอบแล้ว! กดรับโบนัส +฿25 เข้า Wallet ได้เลย"}
+                ? "บันทึกตราภารกิจไว้ในหน้านี้แล้ว · ไม่มีเครดิต Wallet"
+                : "ครบ 5 รอบแล้ว! กดบันทึกตราภารกิจในเกมจำลองได้"}
           </p>
         </div>
         <div className="guarantee-progress">
@@ -745,7 +738,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
         </div>
         {roundCount >= 5 && !milestoneClaimed ? (
           <button type="button" className="claim-bonus-btn" onClick={claimMilestone}>
-            <BadgeCheck size={15} /> รับโบนัส +฿25
+            <BadgeCheck size={15} /> รับตราภารกิจ
           </button>
         ) : milestoneClaimed ? (
           <button type="button" className="outline-button compact" onClick={resetMilestone}>
@@ -758,7 +751,7 @@ export function MiniGamesSection({ onAddBonus, settings }: MiniGamesSectionProps
 
       <div className="game-warning" style={{ marginTop: 16 }}>
         <ShieldCheck size={17} />
-        <span>มินิเกมเล่นฟรี 100% ไม่หักเงินในกระเป๋า โบนัสที่ได้ใช้ทดสอบสั่งซื้อสินค้าภายในร้านได้ทันที</span>
+        <span>ผลทั้งหมดเป็นการจำลองฝั่งเบราว์เซอร์ ไม่ตัดหรือเพิ่มยอด Wallet และใช้ชำระค่าสินค้าไม่ได้</span>
       </div>
     </section>
   );
