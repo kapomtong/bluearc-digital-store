@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { Link, useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowDownLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy,
+  ArrowDownLeft, ArrowRight, ArrowUpRight, BadgeCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy,
   Dices, Flame, Gift, Headphones, Layers, LayoutGrid, LockKeyhole, Mail, Megaphone, Menu, MessageCircle, Minus, PackageCheck, TrendingUp,
   MessageSquareWarning, Plus, Search, Send, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Ticket, Users,
   Volume2, VolumeX, Wallet, X, Zap,
@@ -859,14 +859,48 @@ export default function Home() {
               }
               document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
             };
+            const tileActionClass =
+              tile.action === "wallet" ? "is-wallet"
+              : tile.action === "orders" ? "is-orders"
+              : tile.action === "minigame" ? "is-minigame"
+              : tile.action === "support" ? "is-support"
+              : "is-catalog";
+            const TileIcon =
+              tile.action === "wallet" ? Wallet
+              : tile.action === "orders" ? PackageCheck
+              : tile.action === "minigame" ? Dices
+              : tile.action === "support" ? Headphones
+              : Sparkles;
+            const tileTag =
+              tile.action === "wallet" ? "AUTO 24H"
+              : tile.action === "orders" ? "INSTANT"
+              : tile.action === "minigame" ? "JACKPOT"
+              : tile.action === "support" ? "ONLINE"
+              : "EXPLORE";
+
             return (
-              <button type="button" key={tile.id} className="reco-quick-tile" onClick={onTileClick}>
+              <button type="button" key={tile.id} className={`reco-quick-tile ${tileActionClass}`} onClick={onTileClick}>
                 {tile.imageUrl ? (
                   <img src={tile.imageUrl} alt={tile.title} />
                 ) : (
                   <div className="reco-quick-tile-ph">
-                    <strong>{tile.title}</strong>
-                    <span>{tile.subtitle}</span>
+                    <span className="reco-tile-watermark" aria-hidden="true"><TileIcon size={76} strokeWidth={1.4} /></span>
+                    <div className="reco-tile-top">
+                      <span className="reco-tile-badge">
+                        {tile.action === "support" && <i className="reco-tile-pulse-dot" />}
+                        {tileTag}
+                      </span>
+                      <span className="reco-tile-arrow" aria-hidden="true"><ArrowUpRight size={14} /></span>
+                    </div>
+                    <div className="reco-tile-body">
+                      <div className="reco-tile-copy">
+                        <strong>{tile.title}</strong>
+                        <span>{tile.subtitle}</span>
+                      </div>
+                      <span className="reco-tile-orb" aria-hidden="true">
+                        <TileIcon size={22} strokeWidth={2.2} />
+                      </span>
+                    </div>
                   </div>
                 )}
               </button>

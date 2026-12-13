@@ -6716,3 +6716,201 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-nav-item.active svg {
   transform: scale(1.14);
 }
+
+/* ===== BESPOKE 3D GLASS QUICK TILES ===== */
+.reco-quick-tile {
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 22px;
+  overflow: hidden;
+  aspect-ratio: 2 / 1;
+  min-height: 112px;
+  background: linear-gradient(135deg, #0b2447, #0b5ca8);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+}
+.reco-quick-tile.is-wallet {
+  background: linear-gradient(135deg, #064e3b 0%, #059669 52%, #0284c7 100%);
+  box-shadow: 0 14px 30px -14px rgba(5, 150, 105, 0.6);
+}
+.reco-quick-tile.is-orders {
+  background: linear-gradient(135deg, #172554 0%, #1d4ed8 55%, #4f46e5 100%);
+  box-shadow: 0 14px 30px -14px rgba(29, 78, 216, 0.6);
+}
+.reco-quick-tile.is-minigame {
+  background: linear-gradient(135deg, #4c1d95 0%, #7c3aed 52%, #db2777 100%);
+  box-shadow: 0 14px 30px -14px rgba(124, 58, 237, 0.6);
+}
+.reco-quick-tile.is-support {
+  background: linear-gradient(135deg, #134e4a 0%, #0f766e 50%, #0ea5e9 100%);
+  box-shadow: 0 14px 30px -14px rgba(14, 165, 233, 0.55);
+}
+.reco-quick-tile.is-catalog {
+  background: linear-gradient(135deg, #7c2d12 0%, #ea580c 55%, #f59e0b 100%);
+  box-shadow: 0 14px 30px -14px rgba(234, 88, 12, 0.55);
+}
+
+/* Ambient radial glow orb + diagonal shine streak */
+.reco-quick-tile::before {
+  content: "";
+  position: absolute;
+  width: 140px;
+  height: 140px;
+  right: -30px;
+  top: -35px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.28) 0%, transparent 70%);
+  pointer-events: none;
+  transition: transform 0.35s ease, opacity 0.35s ease;
+}
+.reco-quick-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.26) 50%, transparent 70%);
+  transform: translateX(-130%);
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.reco-quick-tile:hover {
+  transform: translateY(-5px) scale(1.015);
+  border-color: rgba(255, 255, 255, 0.52);
+}
+.reco-quick-tile:active {
+  transform: translateY(-1px) scale(0.98);
+}
+.reco-quick-tile:hover::before {
+  transform: scale(1.22);
+}
+.reco-quick-tile:hover::after {
+  transform: translateX(130%);
+}
+
+.reco-quick-tile-ph {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: #ffffff;
+  text-align: left;
+}
+
+.reco-tile-watermark {
+  position: absolute;
+  right: -10px;
+  bottom: -16px;
+  opacity: 0.11;
+  transform: rotate(-14deg);
+  pointer-events: none;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+}
+.reco-quick-tile:hover .reco-tile-watermark {
+  transform: rotate(-6deg) scale(1.1);
+  opacity: 0.18;
+}
+
+.reco-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  position: relative;
+  z-index: 2;
+}
+.reco-tile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(8px);
+}
+.reco-tile-pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+  animation: baPulseDot 1.6s ease-in-out infinite;
+}
+@keyframes baPulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.35); }
+}
+
+.reco-tile-arrow {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease;
+}
+.reco-quick-tile:hover .reco-tile-arrow {
+  transform: translate(2px, -2px) scale(1.12);
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.reco-tile-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  position: relative;
+  z-index: 2;
+}
+.reco-tile-copy {
+  min-width: 0;
+  flex: 1;
+}
+.reco-tile-copy strong {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+.reco-tile-copy span {
+  display: block;
+  font-size: 11.5px;
+  opacity: 0.88;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reco-tile-orb {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease;
+}
+.reco-quick-tile:hover .reco-tile-orb {
+  transform: rotate(-8deg) scale(1.12);
+  background: rgba(255, 255, 255, 0.3);
+}
+@media (max-width: 520px) {
+  .reco-quick-tile { aspect-ratio: auto; min-height: 108px; }
+  .reco-tile-orb { width: 38px; height: 38px; border-radius: 12px; }
+  .reco-tile-copy strong { font-size: 14px; }
+}
