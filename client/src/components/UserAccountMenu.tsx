@@ -372,22 +372,14 @@ export function UserAccountMenu({
                   )}
                 </div>
               </button>
-            ) : (
-              <button
-                type="button"
-                className="rex-perk-card"
-                onClick={() => openModal("perks")}
-              >
-                <span className="rex-card-icon green"><Sparkles size={18} /></span>
-                <span className="rex-card-copy">
-                  <small>พอยต์ &amp; สิทธิ์พิเศษ</small>
-                  <strong>ดูสิทธิ์ส่วนลด &amp; ชวนเพื่อน</strong>
-                </span>
-                <ChevronRight size={16} className="rex-card-arrow" />
-              </button>
-            )}
+            ) : null}
 
             <div className="rex-menu-list">
+              <button type="button" className="rex-menu-item" onClick={() => openModal("perks")}>
+                <Sparkles size={16} />
+                <span>สิทธิ์ส่วนลด &amp; ชวนเพื่อน</span>
+                <ChevronRight size={15} className="rex-item-arrow" />
+              </button>
               <button type="button" className="rex-menu-item" onClick={() => openModal("settings", "profile")}>
                 <User size={16} />
                 <span>โปรไฟล์ & ตั้งค่าบัญชี</span>

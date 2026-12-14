@@ -526,7 +526,7 @@ export function getVipTiersConfig(media: JsonRecord): VipTiersConfig {
     }))
     .sort((a, b) => a.minSpend - b.minSpend);
   return {
-    enabled: obj.enabled === true,
+    enabled: obj.enabled !== false,
     tiers: tiers.length > 0 ? tiers : defaultVipTiers,
   };
 }
