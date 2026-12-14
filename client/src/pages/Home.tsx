@@ -7,6 +7,7 @@ import {
   MessageSquareWarning, Plus, Search, Send, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Ticket, Users,
   Volume2, VolumeX, Wallet, X, Zap,
 } from "lucide-react";
+import { setPageLoading } from "@/components/DragonLoadingOverlay";
 import { OrderCheckoutModal } from "@/components/OrderCheckoutModal";
 import { UserAccountMenu } from "@/components/UserAccountMenu";
 import { ProductArtwork } from "@/components/ProductArtwork";
@@ -236,6 +237,11 @@ export default function Home() {
     }).finally(() => { if (alive) setAccountLoading(false); });
     return () => { alive = false; };
   }, [user, accountRefresh]);
+
+  useEffect(() => {
+    setPageLoading(catalogLoading);
+    return () => setPageLoading(false);
+  }, [catalogLoading]);
 
   useEffect(() => {
     if (!notice) return;

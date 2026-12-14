@@ -32,7 +32,25 @@ import {
 type GrowthSubTab = "vip" | "flash" | "referral" | "tickets" | "reviews";
 
 const FLASH_COLOR_PRESETS = ["#f97316", "#ef4444", "#ec4899", "#8b5cf6", "#0ea5e9", "#10b981"];
-const VIP_ICON_PRESETS = ["🥈", "🥇", "💎", "👑", "⚡", "🔥", "🌟", "🐉"];
+const VIP_EMBLEM_PRESETS = [
+  { label: "Bronze", src: "/ranks/rank-bronze.png" },
+  { label: "Silver", src: "/ranks/rank-silver.png" },
+  { label: "Gold", src: "/ranks/rank-gold.png" },
+  { label: "Diamond", src: "/ranks/rank-diamond.png" },
+  { label: "Master", src: "/ranks/rank-master.png" },
+  { label: "Crimson", src: "/ranks/rank-crimson.png" },
+  { label: "Emerald", src: "/ranks/rank-emerald.png" },
+  { label: "Mythic", src: "/ranks/rank-mythic.png" },
+  { label: "Celestial", src: "/ranks/rank-celestial.png" },
+];
+const VIP_ICON_PRESETS = ["👑", "⚡", "🔥", "🌟"];
+
+function RankEmblem({ icon, size = 28 }: { icon: string; size?: number }) {
+  if (icon.startsWith("/") || icon.startsWith("http")) {
+    return <img src={icon} alt="" style={{ width: size, height: size, objectFit: "contain", display: "block" }} />;
+  }
+  return <span style={{ fontSize: Math.max(14, size * 0.72), lineHeight: 1 }}>{icon || "⭐"}</span>;
+}
 
 function toLocalDatetimeValue(iso: string | null): string {
   if (!iso) return "";
@@ -211,7 +229,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
       discountPercent: Math.min(25, idx * 3),
       freeSpinsBonus: idx,
       badgeColor: "#0ea5e9",
-      icon: "👑",
+      icon: "/ranks/rank-silver.png",
       perksNote: "สิทธิพิเศษสำหรับลูกค้าระดับนี้",
     };
     setVip((prev) => ({ ...prev, tiers: [...prev.tiers, next] }));
@@ -341,7 +359,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
                 className="ba-vip-preview-badge"
                 style={{ ["--vip-color" as string]: tier.badgeColor }}
               >
-                <span className="ba-vip-preview-icon">{tier.icon}</span>
+                <span className="ba-vip-preview-icon"><RankEmblem icon={tier.icon} size={32} /></span>
                 <div>
                   <div className="text-xs font-extrabold">{tier.name}</div>
                   <div className="text-[11px] opacity-80">
@@ -357,7 +375,7 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
               <div key={tier.id} className="ba-tier-editor-card" style={{ borderColor: `${tier.badgeColor}55` }}>
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-xl">{tier.icon}</span>
+                    <RankEmblem icon={tier.icon} size={28} />
                     <span className="text-xs font-bold text-slate-400">ยศลำดับที่ {idx + 1}</span>
                   </div>
                   <button
@@ -427,27 +445,40 @@ export function GrowthAndSupportPanel({ products }: { products: BlueArcProduct[]
                     </div>
                   </label>
                   <div className="col-span-2">
-                    <span className="font-semibold text-slate-600 block mb-1">ไอคอนประจำยศ</span>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-slate-600 block mb-1.5">ไอคอนประจำยศ (เลือกตราแรงค์ 3D หรือใส่ลิงก์/อีโมจิ)</span>
+                    <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                      {VIP_EMBLEM_PRESETS.map((em) => (
+                        <button
+                          key={em.src}
+                          type="button"
+                          onClick={() => updateTier(tier.id, { icon: em.src })}
+                          title={em.label}
+                          className={`p-1.5 rounded-xl border transition ${
+                            tier.icon === em.src ? "border-sky-500 bg-sky-50 scale-110 shadow-sm" : "border-slate-200 bg-white hover:border-slate-300"
+                          }`}
+                        >
+                          <img src={em.src} alt={em.label} className="w-7 h-7 object-contain" />
+                        </button>
+                      ))}
                       {VIP_ICON_PRESETS.map((ic) => (
                         <button
                           key={ic}
                           type="button"
                           onClick={() => updateTier(tier.id, { icon: ic })}
-                          className={`px-2 py-1 rounded-lg border text-sm transition ${
+                          className={`px-2 py-1.5 rounded-xl border text-sm transition ${
                             tier.icon === ic ? "border-sky-500 bg-sky-50 scale-110" : "border-slate-200 bg-white"
                           }`}
                         >
                           {ic}
                         </button>
                       ))}
-                      <input
-                        className="ba-input w-16 text-center"
-                        value={tier.icon}
-                        onChange={(e) => updateTier(tier.id, { icon: e.target.value })}
-                        maxLength={4}
-                      />
                     </div>
+                    <input
+                      className="ba-input"
+                      placeholder="/ranks/rank-silver.png หรือ URL รูปภาพ"
+                      value={tier.icon}
+                      onChange={(e) => updateTier(tier.id, { icon: e.target.value })}
+                    />
                   </div>
                   <label className="col-span-2">
                     <span className="font-semibold text-slate-600">คำอธิบายสิทธิพิเศษ</span>

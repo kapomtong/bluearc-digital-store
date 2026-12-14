@@ -503,9 +503,9 @@ export interface ReviewRecord {
 }
 
 export const defaultVipTiers: VipTierItem[] = [
-  { id: "silver", name: "Silver Member", minSpend: 300, discountPercent: 3, freeSpinsBonus: 1, badgeColor: "#64748b", icon: "🥈", perksNote: "ลดทั้งร้าน 3% ทุกออเดอร์" },
-  { id: "gold", name: "Gold VIP", minSpend: 1000, discountPercent: 7, freeSpinsBonus: 3, badgeColor: "#f59e0b", icon: "🥇", perksNote: "ลดทั้งร้าน 7% + สิทธิ์พิเศษ" },
-  { id: "diamond", name: "Diamond Elite", minSpend: 3000, discountPercent: 12, freeSpinsBonus: 5, badgeColor: "#0ea5e9", icon: "💎", perksNote: "ลดทั้งร้าน 12% สูงสุด" },
+  { id: "silver", name: "Silver Member", minSpend: 300, discountPercent: 3, freeSpinsBonus: 1, badgeColor: "#64748b", icon: "/ranks/rank-silver.png", perksNote: "ลดทั้งร้าน 3% ทุกออเดอร์" },
+  { id: "gold", name: "Gold VIP", minSpend: 1000, discountPercent: 7, freeSpinsBonus: 3, badgeColor: "#f59e0b", icon: "/ranks/rank-gold.png", perksNote: "ลดทั้งร้าน 7% + สิทธิ์พิเศษ" },
+  { id: "diamond", name: "Diamond Elite", minSpend: 3000, discountPercent: 12, freeSpinsBonus: 5, badgeColor: "#0ea5e9", icon: "/ranks/rank-diamond.png", perksNote: "ลดทั้งร้าน 12% สูงสุด" },
 ];
 
 export function getVipTiersConfig(media: JsonRecord): VipTiersConfig {

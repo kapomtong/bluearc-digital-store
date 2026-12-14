@@ -61,6 +61,13 @@ function saveAccountToHistory(user: BlueArcUser) {
   }
 }
 
+function RankEmblem({ icon, size = 24 }: { icon: string; size?: number }) {
+  if (icon && (icon.startsWith("/") || icon.startsWith("http"))) {
+    return <img src={icon} alt="" style={{ width: size, height: size, objectFit: "contain", display: "block", flexShrink: 0 }} />;
+  }
+  return <span style={{ fontSize: Math.max(13, size * 0.72), lineHeight: 1 }}>{icon || "⭐"}</span>;
+}
+
 function money(value: number) {
   return new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
@@ -321,28 +328,64 @@ export function UserAccountMenu({
             >
               <span className="rex-card-icon purple"><Wallet size={18} /></span>
               <span className="rex-card-copy">
-                <small>กระเป๋าเงินหลัก</small>
-                <strong>{walletBalance === null ? "…" : money(walletBalance)}</strong>
-              </span>
-              <ChevronRight size={16} className="rex-card-arrow" />
-            </button>
-
-            <button
-              type="button"
-              className="rex-perk-card"
-              onClick={() => openModal("perks")}
-            >
-              <span className="rex-card-icon green"><Sparkles size={18} /></span>
-              <span className="rex-card-copy">
-                <small>พอยต์ & สิทธิ์ส่วนลด</small>
-                <strong>
-                  {personalDiscount && personalDiscount.percent > 0
-                    ? `ลดทั้งร้าน ${personalDiscount.percent}% · สุ่มฟรี ${freeSpins}`
-                    : `สุ่มมินิเกมฟรี ${freeSpins} ครั้ง`}
+                <small>กระเป๋าเงิน &amp; สุ่มฟรี</small>
+                <strong className="rex-wallet-inline">
+                  <span>{walletBalance === null ? "…" : money(walletBalance)}</span>
+                  <span className="rex-spins-chip">🎲 สุ่มฟรี {freeSpins}</span>
+                  {personalDiscount && personalDiscount.percent > 0 ? (
+                    <span className="rex-disc-chip">-{personalDiscount.percent}%</span>
+                  ) : null}
                 </strong>
               </span>
               <ChevronRight size={16} className="rex-card-arrow" />
             </button>
+
+            {vipStatus?.enabled ? (
+              <button
+                type="button"
+                className="rex-vip-rank-widget"
+                style={{ ["--vip-color" as string]: vipStatus.currentTier?.badgeColor || "#0ea5e9" }}
+                onClick={() => openModal("perks")}
+              >
+                <div className="rex-vip-widget-top">
+                  <div className="rex-vip-widget-left">
+                    <span className="rex-vip-emblem-box">
+                      <RankEmblem icon={vipStatus.currentTier?.icon || "/ranks/rank-bronze.png"} size={30} />
+                    </span>
+                    <div>
+                      <small>ระดับสมาชิก VIP</small>
+                      <strong>{vipStatus.currentTier ? vipStatus.currentTier.name : "สมาชิกเริ่มต้น"}</strong>
+                    </div>
+                  </div>
+                  <ChevronRight size={15} className="rex-card-arrow" />
+                </div>
+                <div className="vip-progress-track">
+                  <div className="vip-progress-fill" style={{ width: `${vipStatus.progressPercent}%` }} />
+                </div>
+                <div className="rex-vip-widget-foot">
+                  {vipStatus.nextTier ? (
+                    <span>
+                      เติม/ซื้ออีก <b>{money(Math.max(0, vipStatus.nextTier.minSpend - vipStatus.totalSpent))}</b> ขึ้นเป็น <b>{vipStatus.nextTier.name}</b>
+                    </span>
+                  ) : (
+                    <span>ระดับสูงสุดแล้ว · ลด {vipStatus.currentTier?.discountPercent || 0}% ทุกออเดอร์</span>
+                  )}
+                </div>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="rex-perk-card"
+                onClick={() => openModal("perks")}
+              >
+                <span className="rex-card-icon green"><Sparkles size={18} /></span>
+                <span className="rex-card-copy">
+                  <small>พอยต์ &amp; สิทธิ์พิเศษ</small>
+                  <strong>ดูสิทธิ์ส่วนลด &amp; ชวนเพื่อน</strong>
+                </span>
+                <ChevronRight size={16} className="rex-card-arrow" />
+              </button>
+            )}
 
             <div className="rex-menu-list">
               <button type="button" className="rex-menu-item" onClick={() => openModal("settings", "profile")}>
@@ -435,7 +478,7 @@ export function UserAccountMenu({
                 >
                   <div className="vip-rank-top">
                     <div className="vip-rank-badge">
-                      <span className="vip-rank-icon">{vipStatus.currentTier?.icon || "🌟"}</span>
+                      <span className="vip-rank-icon"><RankEmblem icon={vipStatus.currentTier?.icon || "/ranks/rank-bronze.png"} size={32} /></span>
                       <div>
                         <div className="vip-rank-label">ระดับสมาชิกปัจจุบัน</div>
                         <div className="vip-rank-name">{vipStatus.currentTier ? vipStatus.currentTier.name : "สมาชิกทั่วไป"}</div>
@@ -762,7 +805,7 @@ export function UserAccountMenu({
         <span className="rex-trigger-circle">{initial}</span>
         {vipStatus?.enabled && vipStatus.currentTier ? (
           <span className="user-vip-mini" style={{ background: vipStatus.currentTier.badgeColor }}>
-            {vipStatus.currentTier.icon} {vipStatus.currentTier.name}
+            <RankEmblem icon={vipStatus.currentTier.icon} size={15} /> {vipStatus.currentTier.name}
           </span>
         ) : personalDiscount && personalDiscount.percent > 0 ? (
           <span className="user-vip-mini">-{personalDiscount.percent}%</span>

@@ -14,6 +14,7 @@ import { parseMiniGamesConfig, parseStoreContact, type AdminMiniGame, type Admin
 import { Bell, Layers, Palette, Plus, Sparkles, Trash2 } from "lucide-react";
 import { ImageUploadInput } from "@/components/admin/ImageUploadInput";
 import { FinanceAndCodesPanel, NotificationsPanel, StockManagerPanel, ThemeStudioPanel, UsersAndDiscountsPanel } from "@/components/admin/AdminExtraPanels";
+import { setPageLoading } from "@/components/DragonLoadingOverlay";
 import { AiAssistantPanel } from "@/components/admin/AiAssistantPanel";
 import { GrowthAndSupportPanel } from "@/components/admin/GrowthAndSupportPanel";
 import type { BlueArcProduct } from "@/lib/bluearc-api";
@@ -144,6 +145,11 @@ export default function Admin() {
   const [reloadVersion, setReloadVersion] = useState(0);
   const activeLabel = nav.find((item) => item.id === section)?.label ?? "ภาพรวม";
   const notify = (text: string, error = false) => setNotice({ text, error });
+
+  useEffect(() => {
+    setPageLoading(loading || auth === "checking");
+    return () => setPageLoading(false);
+  }, [loading, auth]);
 
   useEffect(() => {
     if (!notice) return;
