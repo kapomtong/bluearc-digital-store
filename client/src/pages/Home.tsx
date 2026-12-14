@@ -688,10 +688,17 @@ export default function Home() {
   const heroTitleLines = theme.heroTitle.split("\n");
 
   return <div className={`${resolvedDark ? "store-app store-dark" : "store-app"}${(theme.desktopBgUrl || theme.tabletBgUrl || theme.mobileBgUrl) ? " has-custom-bg" : ""}`} style={themeVars}>
-    <div className="topline">
-      <span><Sparkles size={13} /> {theme.brandName} Digital Store</span>
-      <span className="topline-message">{theme.toplineText}</span>
-      <span className="live-status-pill"><span style={catalogError ? { background: "#ef4444" } : catalogLoading ? { background: "#f59e0b" } : undefined} /> {catalogError ? "กำลังปรับปรุงร้าน" : catalogLoading ? "กำลังเชื่อมต่อ" : "ร้านค้าพร้อมบริการ"}</span>
+    <div className="topline ba-topline-animated">
+      <span className="topline-brand-pill"><Sparkles size={13} className="ba-spin-slow" /> {theme.brandName} Digital Store</span>
+      <div className="topline-ticker-viewport" aria-label="ข้อความประกาศ">
+        <div className="topline-ticker-track">
+          <span>✦ {theme.toplineText || "ร้านค้าดิจิทัลพร้อมส่งอัตโนมัติ 24 ชม."}</span>
+          <span>⚡ {theme.brandName} · เติมเงินไว ส่งโค้ดทันที</span>
+          <span>✦ {theme.toplineText || "ร้านค้าดิจิทัลพร้อมส่งอัตโนมัติ 24 ชม."}</span>
+          <span>⚡ {theme.brandName} · เติมเงินไว ส่งโค้ดทันที</span>
+        </div>
+      </div>
+      <span className="live-status-pill"><span style={catalogError ? { background: "#ef4444" } : catalogLoading ? { background: "#f59e0b" } : undefined} /> {catalogError ? "กำลังปรับปรุง" : catalogLoading ? "กำลังเชื่อมต่อ" : "พร้อมบริการ"}</span>
     </div>
 
     <header className="store-header"><div className="header-inner">

@@ -796,8 +796,9 @@ export function UserAccountMenu({
       >
         <span className="rex-trigger-circle">{initial}</span>
         {vipStatus?.enabled && vipStatus.currentTier ? (
-          <span className="user-vip-mini" style={{ background: vipStatus.currentTier.badgeColor }}>
-            <RankEmblem icon={vipStatus.currentTier.icon} size={15} /> {vipStatus.currentTier.name}
+          <span className="user-vip-mini" style={{ background: vipStatus.currentTier.badgeColor }} title={vipStatus.currentTier.name}>
+            <RankEmblem icon={vipStatus.currentTier.icon} size={16} />
+            <span className="rex-vip-name-text">{vipStatus.currentTier.name}</span>
           </span>
         ) : personalDiscount && personalDiscount.percent > 0 ? (
           <span className="user-vip-mini">-{personalDiscount.percent}%</span>

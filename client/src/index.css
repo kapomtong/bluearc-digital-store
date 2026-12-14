@@ -7419,3 +7419,107 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   gap: 4px;
 }
+
+/* ===== ANIMATED AURORA TOPLINE + NON-OVERLAPPING HEADER VIP BADGE ===== */
+@keyframes baAuroraShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+@keyframes baToplineTicker {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+@keyframes baToplineShimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+
+.ba-topline-animated {
+  position: relative;
+  overflow: hidden;
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: linear-gradient(110deg, #07162b 0%, #0d2b52 35%, #0c4a6e 65%, #07162b 100%) !important;
+  background-size: 220% 220% !important;
+  animation: baAuroraShift 9s ease infinite;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 4px 18px -6px rgba(14, 165, 233, 0.32);
+}
+.ba-topline-animated::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.16), transparent);
+  animation: baToplineShimmer 4.5s ease-in-out infinite;
+  pointer-events: none;
+}
+.topline-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  font-weight: 800;
+  color: #7dd3fc !important;
+  z-index: 1;
+}
+.topline-ticker-viewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  z-index: 1;
+}
+.topline-ticker-track {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  width: max-content;
+  white-space: nowrap;
+  animation: baToplineTicker 18s linear infinite;
+}
+.ba-topline-animated:hover .topline-ticker-track {
+  animation-play-state: paused;
+}
+.topline-ticker-track span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(241, 245, 249, 0.92);
+}
+.ba-topline-animated .live-status-pill {
+  flex-shrink: 0;
+  z-index: 1;
+}
+@media (max-width: 640px) {
+  .topline-brand-pill { font-size: 11px; }
+  .ba-topline-animated .live-status-pill { font-size: 10.5px; padding: 3px 8px; }
+}
+
+/* Fix top-right VIP rank badge overlapping profile avatar */
+.rex-avatar-trigger {
+  gap: 6px !important;
+  padding: 2px !important;
+}
+.rex-avatar-trigger .user-vip-mini {
+  position: static !important;
+  top: auto !important;
+  right: auto !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.72) !important;
+  padding: 3px 8px !important;
+  border-radius: 999px !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.35);
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .rex-vip-name-text { display: none; }
+  .rex-avatar-trigger .user-vip-mini {
+    padding: 3px 5px !important;
+  }
+}
