@@ -87,7 +87,7 @@ function forwardedHttps(req: Request) {
 
 function appendCookie(res: ExpressResponse, name: string, value: string, req: Request, options: { httpOnly: boolean; maxAge?: number }) {
   const secure = forwardedHttps(req);
-  const attributes = ["Path=/api", `SameSite=${secure ? "None" : "Lax"}`];
+  const attributes = ["Path=/api", "SameSite=Lax"];
   if (options.httpOnly) attributes.push("HttpOnly");
   if (secure) attributes.push("Secure");
   if (options.maxAge !== undefined) attributes.push(`Max-Age=${options.maxAge}`);

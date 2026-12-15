@@ -1,6 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import Admin from "@/pages/Admin";
+import { lazy, Suspense } from "react";
+const Admin = lazy(() => import("@/pages/Admin"));
 import NotFound from "@/pages/NotFound";
 import { Route, Switch } from "wouter";
 import { CookieConsentModal } from "./components/CookieConsentModal";
@@ -17,7 +18,11 @@ function Router() {
       <Route path="/login">{() => <AuthPage initialMode="login" />}</Route>
       <Route path="/register">{() => <AuthPage initialMode="signup" />}</Route>
       <Route path="/signup">{() => <AuthPage initialMode="signup" />}</Route>
-      <Route path="/admin" component={Admin} />
+      <Route path="/admin">{() => (
+        <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm font-medium text-slate-500">กำลังโหลดหน้าจัดการร้าน...</div>}>
+          <Admin />
+        </Suspense>
+      )}</Route>
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>

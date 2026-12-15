@@ -18,11 +18,20 @@ import {
   type AiSnapshotSummary,
 } from "@/lib/bluearc-api";
 
+interface PendingAiConfirmation {
+  id: string;
+  tool: string;
+  args: Record<string, unknown>;
+  summary: string;
+  status?: "pending" | "confirmed" | "cancelled";
+}
+
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   actionsTaken?: AiActionLog[];
+  pendingConfirmations?: PendingAiConfirmation[];
   snapshot?: AiSnapshotSummary | null;
 }
 
@@ -110,6 +119,7 @@ export function AiAssistantPanel({
         role: "assistant",
         content: res.reply,
         actionsTaken: res.actionsTaken || [],
+        pendingConfirmations: (res.pendingConfirmations || []).map((c) => ({ ...c, status: "pending" })),
         snapshot: res.snapshot || null,
       };
       setMessages((prev) => [...prev, botMsg]);
@@ -134,6 +144,47 @@ export function AiAssistantPanel({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void sendMessage(input);
+  };
+
+  const handleConfirmAction = async (msgId: string, conf: PendingAiConfirmation, approve: boolean) => {
+    if (!approve) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? {
+                ...m,
+                pendingConfirmations: m.pendingConfirmations?.map((c) =>
+                  c.id === conf.id ? { ...c, status: "cancelled" } : c
+                ),
+              }
+            : m
+        )
+      );
+      notify("ยกเลิกคำสั่งที่รอดำเนินการแล้ว");
+      return;
+    }
+    try {
+      const res = await bluearcApi.admin.aiConfirm(conf.tool, conf.args);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? {
+                ...m,
+                actionsTaken: [...(m.actionsTaken || []), ...(res.actionsTaken || [])],
+                pendingConfirmations: m.pendingConfirmations?.map((c) =>
+                  c.id === conf.id ? { ...c, status: "confirmed" } : c
+                ),
+                snapshot: res.snapshot || m.snapshot,
+              }
+            : m
+        )
+      );
+      if (res.snapshot) setSnapshots((prev) => [res.snapshot!, ...prev].slice(0, 20));
+      onStoreMutated();
+      notify(`ยืนยันดำเนินการ: ${conf.summary}`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "ยืนยันคำสั่งไม่สำเร็จ", true);
+    }
   };
 
   const handleCreateSnapshot = async () => {

@@ -2,11 +2,14 @@ import "dotenv/config";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { publicPlatformScript } from "../server/_core/publicConfig.js";
 import { registerBlueArcRoutes } from "../server/bluearc/routes.js";
+import { applySecurityHeaders } from "../server/bluearc/security.js";
 
 const ALLOWED_TRPC_PATH = /^trpc(?:\/[A-Za-z0-9._~,-]+)*$/;
 
 function createVercelApp() {
   const app = express();
+  app.set("trust proxy", 1);
+  app.use(applySecurityHeaders);
   app.use(express.json({ limit: "4mb" }));
   app.use(express.urlencoded({ limit: "4mb", extended: true }));
 

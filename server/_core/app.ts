@@ -6,6 +6,7 @@ import { createContext } from "./context";
 import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { registerBlueArcRoutes } from "../bluearc/routes";
+import { applySecurityHeaders } from "../bluearc/security";
 
 /**
  * Creates the API-only Express application shared by the local server and Vercel.
@@ -14,6 +15,8 @@ import { registerBlueArcRoutes } from "../bluearc/routes";
  */
 export function createApp() {
   const app = express();
+  app.set("trust proxy", 1);
+  app.use(applySecurityHeaders);
   const bodyLimit = process.env.VERCEL ? "4mb" : "8mb";
 
   app.use(express.json({ limit: bodyLimit }));

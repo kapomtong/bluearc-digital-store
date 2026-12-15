@@ -34,8 +34,12 @@ import {
 } from "./validation.js";
 import { submitTrueMoneyGift } from "./truemoney.js";
 import { buildOtpGmailHtml, sendOtpEmailIfConfigured } from "./email-template.js";
-import { createStoreSnapshot, rollbackToSnapshot, runAiAssistantChat } from "./ai-assistant.js";
+import { createStoreSnapshot, executeConfirmedAiAction, rollbackToSnapshot, runAiAssistantChat } from "./ai-assistant.js";
+import { checkRateLimit, hashEmailOtp, verifyEmailOtpHash } from "./security.js";
 import {
+  atomicClaimStockItems,
+  atomicConsumeFreeSpin,
+  atomicRedeemPromoCode,
   creditWalletSafe,
   debitWalletSafe,
   getAdminSettingsRaw,
@@ -90,25 +94,8 @@ function route(handler: RouteHandler) {
 }
 
 
-// Lightweight in-memory rate limiter (per server instance). On serverless it only
-// slows bursts hitting the same warm instance; use Upstash/Redis for a hard global limit.
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-function rateLimit(req: Request, scope: string, max: number, windowMs: number) {
-  const now = Date.now();
-  if (rateBuckets.size > 5000) {
-    for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
-  }
-  const ip = (req.header("x-forwarded-for")?.split(",")[0] || req.ip || "unknown").trim();
-  const key = `${scope}:${ip}`;
-  const bucket = rateBuckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-    return;
-  }
-  bucket.count += 1;
-  if (bucket.count > max) {
-    throw new BlueArcHttpError(429, "ส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่", "RATE_LIMITED");
-  }
+async function rateLimit(req: Request, scope: string, max: number, windowMs: number, subjectKey?: string) {
+  return checkRateLimit(req, scope, max, windowMs, subjectKey);
 }
 
 function secureRandomUnit() {
@@ -265,7 +252,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/auth/signup`, route(async (req, res) => {
-    rateLimit(req, "signup", 5, 60000);
+    await rateLimit(req, "signup", 5, 60000);
     requireCsrf(req);
     const body = bodyObject(req.body);
     const email = text(body.email, 254).toLowerCase();
@@ -287,7 +274,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/auth/login`, route(async (req, res) => {
-    rateLimit(req, "login", 10, 60000);
+    await rateLimit(req, "login", 10, 60000);
     requireCsrf(req);
     const body = bodyObject(req.body);
     const email = text(body.email, 254).toLowerCase();
@@ -431,6 +418,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/orders/checkout`, route(async (req, res) => {
+    await rateLimit(req, "checkout", 20, 60000);
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
     const body = bodyObject(req.body);
@@ -438,13 +426,17 @@ export function registerBlueArcRoutes(app: Express) {
     const requestKey = body.requestKey;
     const quantity = Number(body.quantity);
     const promoCodeInput = text(body.promoCode, 60).toUpperCase();
-    if (!isUuid(productId) || !isUuid(requestKey) || !Number.isInteger(quantity)) throw new BlueArcHttpError(400, "ข้อมูลคำสั่งซื้อไม่ถูกต้อง");
+    if (!isUuid(productId) || !isUuid(requestKey) || !Number.isInteger(quantity) || quantity <= 0) {
+      throw new BlueArcHttpError(400, "ข้อมูลคำสั่งซื้อไม่ถูกต้อง");
+    }
+
+    const settings = await getAdminSettingsRaw();
+    let workingMedia = { ...settings.media };
 
     let matchedCode: PromoCodeRecord | null = null;
     if (promoCodeInput) {
-      const settings = await getAdminSettingsRaw();
-      const codes = getCodes(settings.media);
-      const redemptions = getCodeRedemptions(settings.media);
+      const codes = getCodes(workingMedia);
+      const redemptions = getCodeRedemptions(workingMedia);
       const found = codes.find((c) => c.code.toUpperCase() === promoCodeInput);
       if (!found || !found.enabled) throw new BlueArcHttpError(400, "โค้ดส่วนลดไม่ถูกต้องหรือถูกปิดใช้งานแล้ว");
       if (found.type !== "discount_percent" && found.type !== "discount_fixed") {
@@ -463,40 +455,19 @@ export function registerBlueArcRoutes(app: Express) {
       matchedCode = found;
     }
 
-    const metadata = {
-      targetAccount: text(body.targetAccount, 100),
-      targetServer: text(body.targetServer, 100),
-      ...(matchedCode ? { promoCode: matchedCode.code } : {}),
-    };
-    let order = await rpc<{ id: string; orderNumber: string; status: string; total: number; paymentMethod?: string; fulfillmentNote?: string; createdAt: string; items: { productId?: string; title: string; quantity: number; unitPrice: number }[] }>("bluearc_checkout", {
-      p_user_id: user.id,
-      p_product_id: productId,
-      p_quantity: quantity,
-      p_request_key: requestKey,
-      p_item_metadata: metadata,
-    });
+    // Pre-calculate gross total and eligible discounts BEFORE debiting
+    const catalogData = await rpc<{ products?: Array<{ id: string; price: number }> }>("bluearc_public_catalog").catch(() => ({ products: [] }));
+    const targetProduct = (catalogData?.products || []).find((pr) => pr.id === productId);
+    const estimatedGross = targetProduct ? Math.round(Number(targetProduct.price) * quantity * 100) / 100 : 0;
 
-    let discountCashback = 0;
-    const settings = await getAdminSettingsRaw();
-    let workingMedia = { ...settings.media };
-
-    if (matchedCode) {
+    let promoDiscount = 0;
+    if (matchedCode && estimatedGross > 0) {
       const rawDiscount = matchedCode.type === "discount_percent"
-        ? (order.total * matchedCode.value) / 100
+        ? (estimatedGross * matchedCode.value) / 100
         : matchedCode.value;
-      discountCashback = Math.min(order.total, Math.max(0, Math.round(rawDiscount * 100) / 100));
-      if (discountCashback > 0) {
-        await creditWalletSafe(user.id, discountCashback, `คืนเงินส่วนลดจากโค้ด ${matchedCode.code}`, "promo_discount", order.id).catch(() => { discountCashback = 0; });
-      }
-      const codes = getCodes(workingMedia).map((c) => c.id === matchedCode!.id ? { ...c, usedCount: c.usedCount + 1 } : c);
-      const redemptions = [
-        { id: randomUUID(), code: matchedCode.code, userId: user.id, email: user.email, type: matchedCode.type, value: discountCashback, createdAt: new Date().toISOString() },
-        ...getCodeRedemptions(workingMedia),
-      ].slice(0, 300);
-      workingMedia = { ...workingMedia, __codes: codes, __codeRedemptions: redemptions };
+      promoDiscount = Math.min(estimatedGross, Math.max(0, Math.round(rawDiscount * 100) / 100));
     }
 
-    let vipDiscount = 0;
     const vipRec = getUserDiscounts(workingMedia)[user.id];
     const manualPct = vipRec && vipRec.enabled ? vipRec.percent : 0;
     const vipCfg = getVipTiersConfig(workingMedia);
@@ -505,7 +476,7 @@ export function registerBlueArcRoutes(app: Express) {
       const userOrders = await rpc<Array<{ total?: number; status?: string }>>("bluearc_user_orders", { p_user_id: user.id }).catch(() => []);
       const totalSpent = (Array.isArray(userOrders) ? userOrders : [])
         .filter((o) => !["cancelled", "failed", "refunded"].includes(String(o.status || "")))
-        .reduce((s, o) => s + Number(o.total ?? 0), 0);
+        .reduce((sum, o) => sum + Number(o.total ?? 0), 0);
       for (const t of vipCfg.tiers) {
         if (totalSpent >= t.minSpend) tierPct = Math.max(tierPct, t.discountPercent);
       }
@@ -515,13 +486,75 @@ export function registerBlueArcRoutes(app: Express) {
     const flashItem = flashActive ? flashCfg.items.find((it) => it.productId === productId) : undefined;
     const flashPct = flashItem ? flashItem.discountPercent : 0;
     const effectivePct = Math.max(manualPct, tierPct, flashPct);
-    if (effectivePct > 0) {
-      const remainingPayable = Math.max(0, order.total - discountCashback);
-      vipDiscount = Math.min(remainingPayable, Math.round(((order.total * effectivePct) / 100) * 100) / 100);
+
+    let vipDiscount = 0;
+    if (effectivePct > 0 && estimatedGross > 0) {
+      const remainingPayable = Math.max(0, estimatedGross - promoDiscount);
+      vipDiscount = Math.min(remainingPayable, Math.round(((estimatedGross * effectivePct) / 100) * 100) / 100);
+    }
+    const totalDiscount = Math.round((promoDiscount + vipDiscount) * 100) / 100;
+
+    const metadata = {
+      targetAccount: text(body.targetAccount, 100),
+      targetServer: text(body.targetServer, 100),
+      ...(matchedCode ? { promoCode: matchedCode.code } : {}),
+    };
+
+    let order: { id: string; orderNumber: string; status: string; total: number; paymentMethod?: string; fulfillmentNote?: string; createdAt: string; items: { productId?: string; title: string; quantity: number; unitPrice: number }[] };
+    let usedV2NetCheckout = false;
+
+    try {
+      order = await rpc<typeof order>("bluearc_checkout_v2", {
+        p_user_id: user.id,
+        p_product_id: productId,
+        p_quantity: quantity,
+        p_request_key: requestKey,
+        p_discount_amount: totalDiscount,
+        p_item_metadata: metadata,
+      });
+      usedV2NetCheckout = true;
+    } catch (err) {
+      if (!(err instanceof BlueArcHttpError) || err.code !== "SUPABASE_RPC_MISSING") {
+        throw err;
+      }
+      // Legacy fallback if bluearc_checkout_v2 migration hasn't been applied yet
+      order = await rpc<typeof order>("bluearc_checkout", {
+        p_user_id: user.id,
+        p_product_id: productId,
+        p_quantity: quantity,
+        p_request_key: requestKey,
+        p_item_metadata: metadata,
+      });
+      if (promoDiscount > 0) {
+        await creditWalletSafe(
+          user.id,
+          promoDiscount,
+          `คืนเงินส่วนลดจากโค้ด ${matchedCode!.code}`,
+          "promo_discount",
+          order.id,
+          `promo_discount:${order.id}`,
+        );
+      }
       if (vipDiscount > 0) {
         const label = flashPct === effectivePct ? `คืนเงิน Flash Sale ${flashPct}%` : `คืนเงินส่วนลด VIP ${effectivePct}%`;
-        await creditWalletSafe(user.id, vipDiscount, label, "vip_discount", order.id).catch(() => { vipDiscount = 0; });
+        await creditWalletSafe(
+          user.id,
+          vipDiscount,
+          label,
+          "vip_discount",
+          order.id,
+          `vip_discount:${order.id}`,
+        );
       }
+    }
+
+    if (matchedCode) {
+      const codes = getCodes(workingMedia).map((c) => c.id === matchedCode!.id ? { ...c, usedCount: c.usedCount + 1 } : c);
+      const redemptions = [
+        { id: randomUUID(), code: matchedCode.code, userId: user.id, email: user.email, type: matchedCode.type, value: promoDiscount, createdAt: new Date().toISOString() },
+        ...getCodeRedemptions(workingMedia),
+      ].slice(0, 300);
+      workingMedia = { ...workingMedia, __codes: codes, __codeRedemptions: redemptions };
     }
 
     const refCfg = getReferralConfig(workingMedia);
@@ -530,51 +563,92 @@ export function registerBlueArcRoutes(app: Express) {
     if (refCfg.enabled && refCfg.commissionPercent > 0 && referrerId && referrerId !== user.id) {
       const commission = Math.round(((order.total * refCfg.commissionPercent) / 100) * 100) / 100;
       if (commission > 0) {
-        await creditWalletSafe(referrerId, commission, `ค่าคอมมิชชันแนะนำเพื่อน (${refCfg.commissionPercent}%)`, "referral_commission", order.id).catch(() => undefined);
-        const prevStats = refStore.stats[referrerId] || { count: 0, totalEarned: 0 };
-        refStore.stats[referrerId] = { count: prevStats.count, totalEarned: Math.round((prevStats.totalEarned + commission) * 100) / 100 };
-        workingMedia = { ...workingMedia, __referrals: refStore };
+        try {
+          await creditWalletSafe(
+            referrerId,
+            commission,
+            `ค่าคอมมิชชันแนะนำเพื่อน (${refCfg.commissionPercent}%)`,
+            "referral_commission",
+            order.id,
+            `referral_commission:${order.id}`,
+          );
+          const prevStats = refStore.stats[referrerId] || { count: 0, totalEarned: 0 };
+          refStore.stats[referrerId] = { count: prevStats.count, totalEarned: Math.round((prevStats.totalEarned + commission) * 100) / 100 };
+          workingMedia = { ...workingMedia, __referrals: refStore };
+        } catch (err) {
+          console.error("[checkout] Referral commission failed:", err instanceof Error ? err.message : err);
+        }
       }
     }
-    const totalCashback = Math.round((discountCashback + vipDiscount) * 100) / 100;
 
-    const pools = getStockPools(workingMedia);
-    const productPool = pools[productId] || [];
+    // Atomic stock claiming using FOR UPDATE SKIP LOCKED
     let deliveredLines: string[] = [];
-    if (productPool.length >= quantity) {
-      deliveredLines = productPool.slice(0, quantity);
-      const remaining = productPool.slice(quantity);
-      workingMedia = { ...workingMedia, __stockPools: { ...pools, [productId]: remaining } };
+    let remainingStock = 0;
+    let claimedAtomically = false;
+    try {
+      const claimRes = await atomicClaimStockItems(productId, quantity, order.id);
+      if (Array.isArray(claimRes?.claimed) && claimRes.claimed.length === quantity) {
+        deliveredLines = claimRes.claimed;
+        remainingStock = Number(claimRes.remaining ?? 0);
+        claimedAtomically = true;
+      }
+    } catch (err) {
+      if (err instanceof BlueArcHttpError && err.code === "SUPABASE_RPC_MISSING") {
+        const pools = getStockPools(workingMedia);
+        const productPool = pools[productId] || [];
+        if (productPool.length >= quantity) {
+          deliveredLines = productPool.slice(0, quantity);
+          const remaining = productPool.slice(quantity);
+          remainingStock = remaining.length;
+          workingMedia = { ...workingMedia, __stockPools: { ...pools, [productId]: remaining } };
+        }
+      } else {
+        console.error("[checkout] Atomic stock claim failed:", err instanceof Error ? err.message : err);
+      }
+    }
+
+    if (deliveredLines.length > 0) {
       const note = deliveredLines.join("\n");
       await rpc("bluearc_admin_update_order", {
         p_id: order.id,
         p_status: "completed",
         p_note: note,
         p_actor: user.id,
-      }).catch(() => undefined);
+      });
       order = { ...order, status: "completed", fulfillmentNote: note };
-      if (remaining.length <= 3) {
+      if (remainingStock <= 3) {
         workingMedia = await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
           category: "stock",
           title: "สต็อกสินค้าเหลือน้อย",
-          detail: `สินค้า ${order.items?.[0]?.title || productId} เหลือในคลัง ${remaining.length} ชิ้น`,
+          detail: `สินค้า ${order.items?.[0]?.title || productId} เหลือในคลัง ${remainingStock} ชิ้น`,
           color: 0xf59e0b,
         });
       }
     }
 
+    if (claimedAtomically) {
+      const { __stockPools: _ignore, ...restMedia } = workingMedia;
+      workingMedia = restMedia;
+    }
+
     await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
       category: "order",
       title: deliveredLines.length > 0 ? "คำสั่งซื้อใหม่ (ส่งมอบอัตโนมัติ)" : "คำสั่งซื้อใหม่ (รอแอดมินส่งมอบ)",
-      detail: `เลขออเดอร์ ${order.orderNumber} · ลูกค้า ${user.email} · ยอด ฿${order.total.toFixed(2)}${discountCashback > 0 ? ` (ส่วนลดคืน ฿${discountCashback.toFixed(2)})` : ""}`,
+      detail: `เลขออเดอร์ ${order.orderNumber} · ลูกค้า ${user.email} · ยอด ฿${order.total.toFixed(2)}${totalDiscount > 0 ? ` (ส่วนลด ฿${totalDiscount.toFixed(2)})` : ""}`,
       color: deliveredLines.length > 0 ? 0x16a34a : 0x168ce0,
     });
 
-    res.status(201).json({ order, discountCashback: totalCashback, vipDiscount });
+    res.status(201).json({
+      order,
+      discountApplied: totalDiscount,
+      discountCashback: usedV2NetCheckout ? 0 : totalDiscount,
+      vipDiscount,
+      netCheckout: usedV2NetCheckout,
+    });
   }));
 
   app.post(`${API}/wallet/truewallet`, route(async (req, res) => {
-    rateLimit(req, "topup", 10, 60000);
+    await rateLimit(req, "topup", 10, 60000);
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
     const apiKey = process.env.TRUEMONEY_GIFT_API_KEY;
@@ -918,7 +992,7 @@ export function registerBlueArcRoutes(app: Express) {
   }));
 
   app.post(`${API}/minigames/play`, route(async (req, res) => {
-    rateLimit(req, "minigame", 30, 60000);
+    await rateLimit(req, "minigame", 30, 60000);
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
     const body = bodyObject(req.body);
@@ -932,20 +1006,42 @@ export function registerBlueArcRoutes(app: Express) {
     if (!game) throw new BlueArcHttpError(404, "ไม่พบมินิเกมที่เลือก");
     if (!Array.isArray(game.prizes) || game.prizes.length === 0) throw new BlueArcHttpError(409, "เกมนี้ยังไม่มีรายการรางวัล");
 
-    const freeSpinsMap = getFreeSpinsMap(settings.media);
-    const currentSpins = freeSpinsMap[user.id] ?? 0;
+    const playId = randomUUID();
     let usedFreeSpin = false;
+    let remainingFreeSpins = 0;
     let newBalance: number | null = null;
     let workingMedia = { ...settings.media };
 
-    if (currentSpins > 0) {
-      usedFreeSpin = true;
-      const nextSpins = currentSpins - 1;
-      if (nextSpins > 0) freeSpinsMap[user.id] = nextSpins;
-      else delete freeSpinsMap[user.id];
-      workingMedia = { ...workingMedia, __freeSpins: freeSpinsMap };
-    } else if (Number(game.price) > 0) {
-      const debited = await debitWalletSafe(user.id, Number(game.price), `เล่นมินิเกม: ${game.title}`, "minigame", game.id);
+    try {
+      const spinRes = await atomicConsumeFreeSpin(user.id);
+      usedFreeSpin = Boolean(spinRes?.used);
+      remainingFreeSpins = Number(spinRes?.remaining ?? 0);
+    } catch (err) {
+      if (err instanceof BlueArcHttpError && err.code === "SUPABASE_RPC_MISSING") {
+        const freeSpinsMap = getFreeSpinsMap(workingMedia);
+        const currentSpins = freeSpinsMap[user.id] ?? 0;
+        if (currentSpins > 0) {
+          usedFreeSpin = true;
+          remainingFreeSpins = currentSpins - 1;
+          if (remainingFreeSpins > 0) freeSpinsMap[user.id] = remainingFreeSpins;
+          else delete freeSpinsMap[user.id];
+          workingMedia = { ...workingMedia, __freeSpins: freeSpinsMap };
+          await saveAdminSettingsRaw(settings.truewalletPhone, workingMedia, user.id);
+        }
+      } else {
+        throw err;
+      }
+    }
+
+    if (!usedFreeSpin && Number(game.price) > 0) {
+      const debited = await debitWalletSafe(
+        user.id,
+        Number(game.price),
+        `เล่นมินิเกม: ${game.title}`,
+        "minigame",
+        game.id,
+        `minigame:debit:${playId}`,
+      );
       newBalance = debited?.balance ?? null;
     }
 
@@ -959,25 +1055,28 @@ export function registerBlueArcRoutes(app: Express) {
       if (roll <= 0) { won = p; break; }
     }
 
-    const pools = getStockPools(workingMedia);
     const prizePoolKey = `prize:${won.id}`;
-    const prizePool = pools[prizePoolKey] || [];
     let deliveredItem: string | null = null;
-    if (prizePool.length > 0) {
-      deliveredItem = prizePool[0];
-      workingMedia = {
-        ...workingMedia,
-        __stockPools: { ...pools, [prizePoolKey]: prizePool.slice(1) },
-      };
-    }
-
     try {
-      await saveAdminSettingsRaw(settings.truewalletPhone, workingMedia, user.id);
-    } catch (error) {
-      if (!usedFreeSpin && Number(game.price) > 0) {
-        await creditWalletSafe(user.id, Number(game.price), `คืนเงินมินิเกม (บันทึกผลไม่สำเร็จ): ${game.title}`, "minigame_refund", `${game.id}:${randomUUID()}`).catch(() => undefined);
+      const claimRes = await atomicClaimStockItems(prizePoolKey, 1);
+      if (Array.isArray(claimRes?.claimed) && claimRes.claimed.length > 0) {
+        deliveredItem = claimRes.claimed[0];
       }
-      throw error;
+    } catch (err) {
+      if (err instanceof BlueArcHttpError && err.code === "SUPABASE_RPC_MISSING") {
+        const pools = getStockPools(workingMedia);
+        const prizePool = pools[prizePoolKey] || [];
+        if (prizePool.length > 0) {
+          deliveredItem = prizePool[0];
+          workingMedia = {
+            ...workingMedia,
+            __stockPools: { ...pools, [prizePoolKey]: prizePool.slice(1) },
+          };
+          await saveAdminSettingsRaw(settings.truewalletPhone, workingMedia, user.id);
+        }
+      } else {
+        console.error("[minigame] Atomic prize stock claim failed:", err instanceof Error ? err.message : err);
+      }
     }
 
     await notifyEvent(settings.truewalletPhone, workingMedia, user.id, {
@@ -991,19 +1090,63 @@ export function registerBlueArcRoutes(app: Express) {
       prize: won,
       deliveredItem,
       usedFreeSpin,
-      remainingFreeSpins: freeSpinsMap[user.id] ?? 0,
+      remainingFreeSpins,
       newBalance,
     });
   }));
 
   app.post(`${API}/codes/redeem`, route(async (req, res) => {
-    rateLimit(req, "redeem", 15, 60000);
+    await rateLimit(req, "redeem", 15, 60000);
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
     const body = bodyObject(req.body);
     const codeInput = text(body.code, 60).toUpperCase();
     if (!codeInput) throw new BlueArcHttpError(400, "กรุณากรอกโค้ดที่ต้องการใช้งาน");
 
+    try {
+      const atomicRes = await atomicRedeemPromoCode(user.id, user.email, codeInput);
+      if (atomicRes.discountOnly) {
+        return void res.json({
+          type: atomicRes.type,
+          value: atomicRes.value,
+          code: atomicRes.code,
+          message: atomicRes.type === "discount_percent"
+            ? `โค้ดส่วนลด ${atomicRes.value}% พร้อมใช้งาน! นำไปกรอกตอนสั่งซื้อสินค้าได้เลย`
+            : `โค้ดส่วนลด ${atomicRes.value} บาท พร้อมใช้งาน! นำไปกรอกตอนสั่งซื้อสินค้าได้เลย`,
+        });
+      }
+
+      const settings = await getAdminSettingsRaw();
+      await notifyEvent(settings.truewalletPhone, settings.media, user.id, {
+        category: "code",
+        title: "มีการแลกโค้ดสำเร็จ",
+        detail: `${user.email} ใช้โค้ด ${atomicRes.code} (${atomicRes.type}: ${atomicRes.value})`,
+        color: 0x06b6d4,
+      });
+
+      return void res.json({
+        type: atomicRes.type,
+        value: atomicRes.value,
+        code: atomicRes.code,
+        newBalance: atomicRes.newBalance,
+        freeSpins: atomicRes.freeSpins,
+        message: atomicRes.type === "wallet_credit"
+          ? `แลกโค้ดสำเร็จ! ได้รับเงินเข้ากระเป๋า ฿${Number(atomicRes.value).toFixed(2)}`
+          : `แลกโค้ดสำเร็จ! ได้รับสิทธิ์สุ่มมินิเกมฟรี ${Math.floor(Number(atomicRes.value))} ครั้ง`,
+      });
+    } catch (err) {
+      if (err instanceof BlueArcHttpError && err.code !== "SUPABASE_RPC_MISSING") {
+        const msg = err.message || "";
+        if (msg.includes("CODE_NOT_FOUND")) throw new BlueArcHttpError(404, "ไม่พบโค้ดนี้หรือโค้ดถูกปิดใช้งานแล้ว");
+        if (msg.includes("CODE_EXPIRED")) throw new BlueArcHttpError(400, "โค้ดนี้หมดอายุแล้ว");
+        if (msg.includes("CODE_MAX_USES_REACHED")) throw new BlueArcHttpError(409, "โค้ดนี้มีผู้ใช้งานครบจำนวนสิทธิ์แล้ว");
+        if (msg.includes("CODE_USER_LIMIT_REACHED")) throw new BlueArcHttpError(409, "บัญชีนี้ใช้โค้ดนี้ครบสิทธิ์แล้ว (จำกัด 1 โค้ดต่อบัญชี)");
+        throw err;
+      }
+      if (!(err instanceof BlueArcHttpError)) throw err;
+    }
+
+    // Legacy fallback only when SUPABASE_RPC_MISSING
     const settings = await getAdminSettingsRaw();
     const codes = getCodes(settings.media);
     const redemptions = getCodeRedemptions(settings.media);
@@ -1050,11 +1193,17 @@ export function registerBlueArcRoutes(app: Express) {
     ].slice(0, 300);
     workingMedia = { ...workingMedia, __codes: nextCodes, __codeRedemptions: nextRedemptions };
 
-    // Reserve the redemption FIRST (must succeed), then pay out. If payout fails, roll the reservation back.
     await saveAdminSettingsRaw(settings.truewalletPhone, workingMedia, user.id);
     if (found.type === "wallet_credit") {
       try {
-        const credited = await creditWalletSafe(user.id, found.value, `แลกโค้ดรับเงิน ${found.code}`, "promo_code", `${found.code}:${randomUUID()}`);
+        const credited = await creditWalletSafe(
+          user.id,
+          found.value,
+          `แลกโค้ดรับเงิน ${found.code}`,
+          "promo_code",
+          found.code,
+          `promo_code:${found.id}:${user.id}`,
+        );
         newBalance = credited?.balance ?? null;
       } catch (error) {
         await saveAdminSettingsRaw(settings.truewalletPhone, settings.media, user.id).catch(() => undefined);
@@ -1229,39 +1378,54 @@ export function registerBlueArcRoutes(app: Express) {
   app.post(`${API}/auth/email-otp/send`, route(async (req, res) => {
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
+    await rateLimit(req, "otp_send", 3, 15 * 60 * 1000, user.id);
+
     const settings = await getAdminSettingsRaw();
     const verifiedMap = getVerifiedEmails(settings.media);
     if (verifiedMap[user.id]?.email?.toLowerCase() === user.email.toLowerCase()) {
       throw new BlueArcHttpError(400, "อีเมลนี้ได้รับการยืนยันแล้ว");
     }
+
     const otp = String(randomInt(100000, 1000000));
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-    const otps = getEmailOtps(settings.media);
-    otps[user.id] = { code: otp, email: user.email, expiresAt };
-    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailOtps: otps }, user.id);
 
     const themeObj = settings.media.__theme && typeof settings.media.__theme === "object" ? settings.media.__theme as Record<string, unknown> : {};
     const brandName = typeof themeObj.brandName === "string" && themeObj.brandName.trim() ? themeObj.brandName.trim() : "BlueArc";
     const perk = getEmailVerifyPerk(settings.media);
     const perkSummary = formatEmailVerifyPerkSummary(perk);
     const mailRes = await sendOtpEmailIfConfigured({ to: user.email, brandName, otp, perkSummary });
-    const previewHtml = mailRes.sent ? undefined : buildOtpGmailHtml({ brandName, email: user.email, otp, perkSummary });
+
+    if (!mailRes.sent) {
+      throw new BlueArcHttpError(
+        503,
+        "ระบบส่งอีเมลยังไม่ได้ตั้งค่า (RESEND_API_KEY) กรุณาติดต่อผู้ดูแลระบบ",
+        "EMAIL_PROVIDER_UNCONFIGURED",
+      );
+    }
+
+    // Store only HMAC-SHA256 hash + attempt counter (never plaintext OTP, never leak OTP in response)
+    const otps = getEmailOtps(settings.media);
+    otps[user.id] = {
+      otpHash: hashEmailOtp(user.id, user.email, otp),
+      email: user.email,
+      attempts: 0,
+      expiresAt,
+    };
+    await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailOtps: otps }, user.id);
 
     res.json({
-      sent: mailRes.sent,
+      sent: true,
       provider: mailRes.provider,
       expiresAt,
-      previewOtp: mailRes.sent ? undefined : otp,
-      previewHtml,
-      message: mailRes.sent
-        ? `ส่งรหัส OTP 6 หลักไปยัง ${user.email} แล้ว กรุณาเช็กกล่องจดหมาย Gmail ของคุณ`
-        : "สร้างรหัส OTP และตัวอย่างอีเมลแล้ว (ยังไม่ได้ตั้งค่า RESEND_API_KEY บนเซิร์ฟเวอร์)",
+      message: `ส่งรหัส OTP 6 หลักไปยัง ${user.email} แล้ว กรุณาเช็กกล่องจดหมายของคุณ`,
     });
   }));
 
   app.post(`${API}/auth/email-otp/verify`, route(async (req, res) => {
     requireCsrf(req);
     const user = await signedInBlueArcUser(req, res);
+    await rateLimit(req, "otp_verify", 10, 15 * 60 * 1000, user.id);
+
     const body = bodyObject(req.body);
     const code = text(body.otp, 12).replace(/\s+/g, "");
     if (!/^\d{6}$/.test(code)) {
@@ -1278,10 +1442,26 @@ export function registerBlueArcRoutes(app: Express) {
       throw new BlueArcHttpError(400, "ยังไม่ได้ขอรหัส OTP กรุณากดส่งรหัสก่อน");
     }
     if (new Date(record.expiresAt).getTime() < Date.now()) {
+      delete otps[user.id];
+      await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailOtps: otps }, user.id);
       throw new BlueArcHttpError(400, "รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัสใหม่อีกครั้ง");
     }
-    if (record.code !== code) {
-      throw new BlueArcHttpError(400, "รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง");
+
+    const attempts = Number(record.attempts ?? 0);
+    if (attempts >= 5) {
+      delete otps[user.id];
+      await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailOtps: otps }, user.id);
+      throw new BlueArcHttpError(429, "กรอกรหัส OTP ผิดเกิน 5 ครั้ง กรุณาขอรหัสใหม่", "OTP_MAX_ATTEMPTS");
+    }
+
+    const isValid = record.otpHash
+      ? verifyEmailOtpHash(user.id, user.email, code, record.otpHash)
+      : record.code === code;
+
+    if (!isValid) {
+      otps[user.id] = { ...record, attempts: attempts + 1 };
+      await saveAdminSettingsRaw(settings.truewalletPhone, { ...settings.media, __emailOtps: otps }, user.id);
+      throw new BlueArcHttpError(400, `รหัส OTP ไม่ถูกต้อง (เหลือสิทธิ์ลองอีก ${Math.max(0, 4 - attempts)} ครั้ง)`);
     }
 
     delete otps[user.id];
@@ -1296,7 +1476,14 @@ export function registerBlueArcRoutes(app: Express) {
     let grantedSummary = "";
     if (perk.enabled && perk.value > 0) {
       if (perk.rewardType === "wallet_credit") {
-        await creditWalletSafe(user.id, perk.value, "โบนัสยืนยันอีเมล", "email_verify", user.id);
+        await creditWalletSafe(
+          user.id,
+          perk.value,
+          "โบนัสยืนยันอีเมล",
+          "email_verify",
+          user.id,
+          `email_verify:${user.id}`,
+        );
         grantedSummary = `รับเครดิตเข้ากระเป๋า ${perk.value} บาทเรียบร้อย`;
       } else if (perk.rewardType === "free_spin") {
         const spins = getFreeSpinsMap(nextMedia);
@@ -1438,6 +1625,17 @@ export function registerBlueArcRoutes(app: Express) {
       throw new BlueArcHttpError(400, "กรุณาพิมพ์คำสั่งให้ผู้ช่วย AI");
     }
     const result = await runAiAssistantChat(messages, user.id);
+    res.json(result);
+  }));
+
+  app.post(`${API}/admin/ai/confirm`, route(async (req, res) => {
+    requireCsrf(req);
+    const user = await adminUser(req, res);
+    const body = bodyObject(req.body);
+    const tool = text(body.tool, 80);
+    const args = bodyObject(body.args);
+    if (!tool) throw new BlueArcHttpError(400, "ไม่พบคำสั่งที่ต้องการยืนยัน");
+    const result = await executeConfirmedAiAction(tool, args, user.id);
     res.json(result);
   }));
 

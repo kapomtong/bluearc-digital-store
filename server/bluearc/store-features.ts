@@ -66,30 +66,22 @@ export interface EmailVerifyPerkConfig {
 }
 
 export interface EmailOtpRecord {
-  code: string;
+  otpHash?: string;
+  code?: string;
   email: string;
+  attempts?: number;
   expiresAt: string;
 }
 
-const PRIVATE_MEDIA_KEYS = new Set([
-  "__stockPools",
-  "__codes",
-  "__codeRedemptions",
-  "__freeSpins",
-  "__notifications",
-  "__notificationConfig",
-  "__userDiscounts",
-  "__emailVerifyPerk",
-  "__emailOtps",
-  "__verifiedEmails",
-  "__aiSnapshots",
-  "__aiConfig",
-  "__vipTiersConfig",
-  "__flashSale",
-  "__referralConfig",
-  "__referrals",
-  "__tickets",
-  "__reviews",
+// Strict allowlist for public __* keys exposed by /catalog (any unlisted __* key is never leaked)
+export const PUBLIC_SYSTEM_MEDIA_KEYS = new Set([
+  "__theme",
+  "__menus",
+  "__miniGames",
+  "__storeContact",
+  "__hero",
+  "__banners",
+  "__announcement",
 ]);
 
 export async function getAdminSettingsRaw(): Promise<{ truewalletPhone: string | null; media: JsonRecord }> {
@@ -112,7 +104,7 @@ export function sanitizePublicMedia(media: unknown): JsonRecord {
   if (!media || typeof media !== "object" || Array.isArray(media)) return {};
   const result: JsonRecord = {};
   for (const [key, value] of Object.entries(media as JsonRecord)) {
-    if (!PRIVATE_MEDIA_KEYS.has(key)) {
+    if (!key.startsWith("__") || PUBLIC_SYSTEM_MEDIA_KEYS.has(key)) {
       result[key] = value;
     }
   }
@@ -279,7 +271,11 @@ export async function notifyEvent(
     title: event.title,
     detail: event.detail,
   });
-  await saveAdminSettingsRaw(phone, nextMedia, actorId).catch(() => undefined);
+  try {
+    await saveAdminSettingsRaw(phone, nextMedia, actorId);
+  } catch (err) {
+    console.error("[notifyEvent] Failed to persist notification:", err instanceof Error ? err.message : err);
+  }
 
   const shouldSendDiscord =
     (event.category === "order" && config.notifyOrder) ||
@@ -295,18 +291,27 @@ export async function notifyEvent(
   return nextMedia;
 }
 
-export async function creditWalletSafe(userId: string, amount: number, description: string, refType: string, refId: string) {
+export async function creditWalletSafe(
+  userId: string,
+  amount: number,
+  description: string,
+  refType: string,
+  refId: string,
+  idempotencyKey?: string,
+) {
   const cleanAmount = Math.round(amount * 100) / 100;
   if (cleanAmount <= 0) return null;
+  const payload: Record<string, unknown> = {
+    p_user_id: userId,
+    p_amount: cleanAmount,
+    p_direction: "credit",
+    p_description: description,
+    p_ref_type: refType,
+    p_ref_id: refId,
+  };
+  if (idempotencyKey) payload.p_idempotency_key = idempotencyKey;
   try {
-    return await rpc<{ balance: number }>("bluearc_wallet_adjust", {
-      p_user_id: userId,
-      p_amount: cleanAmount,
-      p_direction: "credit",
-      p_description: description,
-      p_ref_type: refType,
-      p_ref_id: refId,
-    });
+    return await rpc<{ balance: number }>("bluearc_wallet_adjust", payload);
   } catch (error) {
     if (error instanceof BlueArcHttpError && error.code === "SUPABASE_RPC_MISSING") {
       const requestKey = randomUUID();
@@ -331,18 +336,27 @@ export async function creditWalletSafe(userId: string, amount: number, descripti
   }
 }
 
-export async function debitWalletSafe(userId: string, amount: number, description: string, refType: string, refId: string) {
+export async function debitWalletSafe(
+  userId: string,
+  amount: number,
+  description: string,
+  refType: string,
+  refId: string,
+  idempotencyKey?: string,
+) {
   const cleanAmount = Math.round(amount * 100) / 100;
   if (cleanAmount <= 0) return null;
+  const payload: Record<string, unknown> = {
+    p_user_id: userId,
+    p_amount: cleanAmount,
+    p_direction: "debit",
+    p_description: description,
+    p_ref_type: refType,
+    p_ref_id: refId,
+  };
+  if (idempotencyKey) payload.p_idempotency_key = idempotencyKey;
   try {
-    return await rpc<{ balance: number }>("bluearc_wallet_adjust", {
-      p_user_id: userId,
-      p_amount: cleanAmount,
-      p_direction: "debit",
-      p_description: description,
-      p_ref_type: refType,
-      p_ref_id: refId,
-    });
+    return await rpc<{ balance: number }>("bluearc_wallet_adjust", payload);
   } catch (error) {
     if (error instanceof BlueArcHttpError && error.code === "SUPABASE_RPC_MISSING") {
       throw new BlueArcHttpError(503, "กรุณารัน migration ล่าสุดใน Supabase เพื่อเปิดใช้งานการตัด Wallet สำหรับมินิเกม", "SUPABASE_RPC_MISSING");
@@ -378,8 +392,18 @@ export function getEmailOtps(media: JsonRecord): Record<string, EmailOtpRecord> 
   for (const [uid, val] of Object.entries(raw as JsonRecord)) {
     if (!val || typeof val !== "object" || Array.isArray(val)) continue;
     const obj = val as JsonRecord;
-    if (typeof obj.code === "string" && typeof obj.email === "string" && typeof obj.expiresAt === "string") {
-      map[uid] = { code: obj.code, email: obj.email, expiresAt: obj.expiresAt };
+    if (
+      (typeof obj.otpHash === "string" || typeof obj.code === "string") &&
+      typeof obj.email === "string" &&
+      typeof obj.expiresAt === "string"
+    ) {
+      map[uid] = {
+        otpHash: typeof obj.otpHash === "string" ? obj.otpHash : undefined,
+        code: typeof obj.code === "string" ? obj.code : undefined,
+        email: obj.email,
+        attempts: typeof obj.attempts === "number" ? obj.attempts : 0,
+        expiresAt: obj.expiresAt,
+      };
     }
   }
   return map;
@@ -598,4 +622,33 @@ export function getReviews(media: JsonRecord): ReviewRecord[] {
   const raw = media.__reviews;
   if (!Array.isArray(raw)) return [];
   return raw.filter((r): r is ReviewRecord => Boolean(r && typeof r === "object" && typeof (r as ReviewRecord).id === "string"));
+}
+
+export async function atomicRedeemPromoCode(userId: string, email: string, code: string) {
+  return rpc<{
+    type: PromoCodeType;
+    value: number;
+    code: string;
+    newBalance: number | null;
+    freeSpins: number | null;
+    discountOnly: boolean;
+  }>("bluearc_redeem_promo_code", {
+    p_user_id: userId,
+    p_email: email,
+    p_code: code,
+  });
+}
+
+export async function atomicConsumeFreeSpin(userId: string) {
+  return rpc<{ used: boolean; remaining: number }>("bluearc_consume_free_spin", {
+    p_user_id: userId,
+  });
+}
+
+export async function atomicClaimStockItems(productId: string, quantity: number, orderId?: string) {
+  return rpc<{ claimed: string[]; remaining: number }>("bluearc_claim_stock_items", {
+    p_product_id: productId,
+    p_quantity: quantity,
+    p_order_id: orderId ?? null,
+  });
 }
